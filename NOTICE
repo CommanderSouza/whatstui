@@ -1,6 +1,9 @@
 whatstui
 Copyright 2026 Rodrigo Leonavas
 
+The Noctalia fork modifies palette handling, terminal repainting, corner
+styles, keyboard help, release checks, and desktop packaging.
+
 This product is an unofficial WhatsApp client. It is not affiliated with,
 endorsed by or sponsored by WhatsApp LLC or Meta Platforms, Inc.
 "WhatsApp" and the WhatsApp logo are trademarks of WhatsApp LLC.

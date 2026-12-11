@@ -1,4 +1,7 @@
 /target
+/dist/
+/packaging/arch/pkg/
+/packaging/arch/src/
 
 # Local environment values; only sanitized examples belong in Git.
 .env

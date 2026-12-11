@@ -276,6 +276,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     let x = input.x + 1;
     let avail = input.width.saturating_sub(2) as usize;
+    let rounded = app.rounded_graphics();
     let p = &mut app.emoji;
     let n = p.hits.len();
     let name_w = p.hits.iter().map(|h| h.1.width()).max().unwrap_or(0).min(NAME_W);
@@ -289,7 +290,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     p.off = p.off.min(p.sel).max((p.sel + 1).saturating_sub(k)).min(n - k);
     let w = 3 * k + 3 + extra;
 
-    let rounded = app.picker.is_some();
     let bg = Style::new().bg(crate::theme::day_pill());
     // The corner cells stay bare: the pictures round them.
     let edge = if rounded { Style::new() } else { bg };

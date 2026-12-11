@@ -667,7 +667,11 @@ impl App {
 
     /// Flips a switch; the dialog stays open. The tray follows in main's loop.
     fn choose_opt(&mut self, o: Opt) {
-        if let Err(e) = self.settings.flip(o) {
+        let result = self.settings.flip(o);
+        if o == config::SQUARE_CORNERS {
+            self.repaint = true;
+        }
+        if let Err(e) = result {
             self.note(tr!("couldn't save the setting: {e}", e = e));
         } else if o.kind == config::Kind::Language {
             // Already in the new language: the helper's own texts follow on the next start.
@@ -687,7 +691,7 @@ impl App {
         }
         // Ctrl+/, WhatsApp Web's, opens or closes the shortcuts from anywhere;
         // without the kitty protocol the terminal sends it as Ctrl+7.
-        if k.modifiers.contains(KeyModifiers::CONTROL) && matches!(k.code, KeyCode::Char('/' | '7')) {
+        if k.code == KeyCode::F(1) || (k.modifiers.contains(KeyModifiers::CONTROL) && matches!(k.code, KeyCode::Char('/' | '7'))) {
             if self.account.shortcuts.take().is_none() {
                 self.open_shortcuts();
             }
@@ -907,9 +911,9 @@ fn update_pill(app: &App) -> Option<Line<'static>> {
         State::Installed(_) => (tr!("↻ restart").into(), crate::theme::on_accent(Color::Black), green()),
     };
     Some(Line::from(vec![
-        Span::styled(CAP_L, Style::new().fg(bg)),
+        crate::ui::cap(CAP_L, Style::new().fg(bg), app.square_corners()),
         Span::styled(label, Style::new().fg(fg).bg(bg).bold()),
-        Span::styled(CAP_R, Style::new().fg(bg)),
+        crate::ui::cap(CAP_R, Style::new().fg(bg), app.square_corners()),
     ]))
 }
 
@@ -988,7 +992,7 @@ fn draw_menu(f: &mut Frame, app: &mut App) {
     // Over the button's top line, as if it grew out of it.
     let rect = Rect::new(b.x, b.y.saturating_sub(h).max(area.y), w, h).intersection(area);
     f.render_widget(Clear, rect);
-    let block = Block::bordered().border_type(BorderType::Rounded).border_style(dim());
+    let block = Block::bordered().border_type(border_type(app)).border_style(dim());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     app.account.menu_area = rect;
@@ -1057,7 +1061,7 @@ fn draw_sub(f: &mut Frame, app: &mut App, main: Rect, y: u16, sel: Item) {
     let y = y.saturating_sub(1).min(area.bottom().saturating_sub(h));
     let rect = Rect::new(x, y, w, h);
     f.render_widget(Clear, rect);
-    let block = Block::bordered().border_type(BorderType::Rounded).border_style(dim());
+    let block = Block::bordered().border_type(border_type(app)).border_style(dim());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     app.account.sub_area = rect;
@@ -1084,14 +1088,17 @@ fn draw_sub(f: &mut Frame, app: &mut App, main: Rect, y: u16, sel: Item) {
     }
 }
 
-/// A rounded box in the middle of the screen, cleared, with its title; it
-/// and the space inside, a column in from each side.
+pub(crate) fn border_type(app: &App) -> BorderType {
+    if app.square_corners() { BorderType::Plain } else { BorderType::Rounded }
+}
+
+/// A box in the middle of the screen, cleared, with a title and inner margin.
 pub(crate) fn dialog(f: &mut Frame, app: &mut App, w: u16, h: u16, title: &str) -> (Rect, Rect) {
     let area = f.area();
     let (w, h) = (w.min(area.width), h.min(area.height));
     let rect = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
     f.render_widget(Clear, rect);
-    let mut block = Block::bordered().border_type(BorderType::Rounded).border_style(dim());
+    let mut block = Block::bordered().border_type(border_type(app)).border_style(dim());
     if !title.is_empty() {
         block = block.title(Line::from(title.to_string()).bold());
     }

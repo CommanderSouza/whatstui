@@ -325,7 +325,7 @@ pub fn draw_quick(f: &mut Frame, app: &mut App) {
         .map(|r| r.emoji.clone());
 
     let bg = Style::new().bg(crate::theme::day_pill());
-    let mut spans = vec![Span::styled(CAP_L, Style::new().fg(crate::theme::day_pill()))];
+    let mut spans = vec![crate::ui::cap(CAP_L, Style::new().fg(crate::theme::day_pill()), app.square_corners())];
     let mut items = Vec::new();
     for i in 0..n as usize {
         let (glyph, fg) = match QUICK.get(i) {
@@ -337,7 +337,7 @@ pub fn draw_quick(f: &mut Frame, app: &mut App) {
         spans.extend([Span::styled(" ", bg), Span::styled(glyph, style)]);
         items.push(Rect::new(x + 1 + i as u16 * 3, y, 3, 1));
     }
-    spans.extend([Span::styled(" ", bg), Span::styled(CAP_R, Style::new().fg(crate::theme::day_pill()))]);
+    spans.extend([Span::styled(" ", bg), crate::ui::cap(CAP_R, Style::new().fg(crate::theme::day_pill()), app.square_corners())]);
     let r = Rect::new(x, y, w, 1);
     f.render_widget(Clear, r);
     f.render_widget(Paragraph::new(Line::from(spans)), r);
@@ -366,7 +366,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .map(|r| r.emoji.clone());
     let sel = bar.sel;
     let area = app.msgs_area;
-    let rounded = app.picker.is_some();
+    let rounded = app.rounded_graphics();
     let n = QUICK.len() as u16 + 1;
     let w = n * SLOT + 2;
     if area.width < w + 2 {
@@ -398,10 +398,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let fg = if i == QUICK.len() { crate::theme::meta_in() } else { crate::theme::text() };
         if lit {
             spans.extend([
-                Span::styled(CAP_L, circle),
+                crate::ui::cap(CAP_L, circle, app.square_corners()),
                 Span::styled(glyph, Style::new().fg(fg).bg(crate::theme::hover())),
                 Span::styled(pad, Style::new().bg(crate::theme::hover())),
-                Span::styled(CAP_R, circle),
+                crate::ui::cap(CAP_R, circle, app.square_corners()),
             ]);
         } else {
             spans.extend([Span::styled(" ", bg), Span::styled(glyph, bg.fg(fg)), Span::styled(pad, bg), Span::styled(" ", bg)]);
@@ -421,8 +421,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         draw_deco(f, app, Deco::Edge(true, w, crate::theme::day_pill()), x, y + 1);
         hit_area = Rect::new(x, y - 1, w, 3);
     } else if !rounded {
-        spans.insert(0, Span::styled(CAP_L, Style::new().fg(crate::theme::day_pill())));
-        spans.push(Span::styled(CAP_R, Style::new().fg(crate::theme::day_pill())));
+        spans.insert(0, crate::ui::cap(CAP_L, Style::new().fg(crate::theme::day_pill()), app.square_corners()));
+        spans.push(crate::ui::cap(CAP_R, Style::new().fg(crate::theme::day_pill()), app.square_corners()));
     }
     let line_area = if rounded { bar_area } else { Rect::new(x.saturating_sub(1), y, w + 2, 1).intersection(area) };
     f.render_widget(Clear, line_area);
@@ -488,7 +488,7 @@ pub fn draw_who(f: &mut Frame, app: &mut App) {
     let x = anchor.x.min(area.right() - w).max(area.x);
     let rect = Rect::new(x, y, w, h);
 
-    let rounded = app.picker.is_some();
+    let rounded = app.rounded_graphics();
     let bg = Style::new().bg(crate::theme::day_pill());
     let edge = if rounded { Style::new() } else { bg };
     let iw = w as usize;
@@ -524,7 +524,7 @@ pub fn draw_who(f: &mut Frame, app: &mut App) {
         }
         if i == tab {
             let cap = Style::new().fg(crate::theme::hover()).bg(crate::theme::day_pill());
-            spans.extend([Span::styled(CAP_L, cap), Span::styled(format!(" {l} "), Style::new().fg(crate::theme::text()).bg(crate::theme::hover())), Span::styled(CAP_R, cap)]);
+            spans.extend([crate::ui::cap(CAP_L, cap, app.square_corners()), Span::styled(format!(" {l} "), Style::new().fg(crate::theme::text()).bg(crate::theme::hover())), crate::ui::cap(CAP_R, cap, app.square_corners())]);
         } else {
             spans.push(Span::styled(format!("  {l}  "), meta));
         }

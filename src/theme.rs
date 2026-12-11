@@ -4,15 +4,13 @@
 //! it changes; elsewhere the terminal is asked once, at the start. Without
 //! either, WhatsApp Web's own greens.
 //!
-//! A palette file (`~/.config/whatstui/theme.toml`, or the one named by
-//! `WHATSTUI_THEME`) replaces all of that: every color of the interface comes
-//! from its `[palette]`, and the terminal's own background and text are set
-//! to it while whatstui runs.
+//! A custom `[palette]` or Noctalia's generated Luciole `[colors]` overrides
+//! those defaults and is reloaded while the TUI runs.
 
 use ratatui::style::Color;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::OnceLock;
+use std::sync::RwLock;
 use std::time::{Duration, Instant, SystemTime};
 
 /// 0xRRGGBB; NONE until the theme is known.
@@ -39,14 +37,6 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
 fn theme() -> Option<(u32, u32)> {
     let (g, bg) = (GREEN.load(Ordering::Relaxed), BG.load(Ordering::Relaxed));
     (g != NONE && bg != NONE).then_some((g, bg))
-}
-
-/// The terminal's text and background colors, as RGB, when known: the
-/// QR code's light and dark modules.
-pub fn fg_bg() -> Option<([u8; 3], [u8; 3])> {
-    let (fg, bg) = (FG.load(Ordering::Relaxed), BG.load(Ordering::Relaxed));
-    let px = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
-    (fg != NONE && bg != NONE).then(|| (px(fg), px(bg)))
 }
 
 /// A shade from the theme, or WhatsApp Web's own without one.
@@ -105,7 +95,8 @@ pub fn chip_on_text() -> Color {
 }
 
 /// The colors of a palette file, 0xRRGGBB each.
-pub struct Palette {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Palette {
     pub bg: u32,
     pub bg_alt: u32,
     pub surface: u32,
@@ -122,46 +113,27 @@ pub struct Palette {
     pub purple: u32,
     pub pink: u32,
     pub accent: u32,
+    pub on_accent: u32,
+    pub selected: u32,
 }
 
-static PALETTE: OnceLock<Option<Palette>> = OnceLock::new();
+static PALETTE: RwLock<Option<Palette>> = RwLock::new(None);
 
-/// The palette in use, if there is one.
-pub fn palette() -> Option<&'static Palette> {
-    PALETTE.get().and_then(Option::as_ref)
+fn palette() -> Option<Palette> {
+    *PALETTE.read().unwrap()
 }
 
-/// Where the palette file is: `WHATSTUI_THEME`, else `theme.toml` in the config folder.
-fn palette_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WHATSTUI_THEME").filter(|p| !p.is_empty()) {
-        return Some(PathBuf::from(p));
-    }
-    Some(crate::bridge::config_dir().join("theme.toml")).filter(|p| p.is_file())
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaletteFormat {
+    Custom,
+    Noctalia,
 }
 
-/// Reads the palette file, once, at the start. A broken file says why and
-/// goes without (the usual colors).
-pub fn init_palette() {
-    let loaded = palette_path().and_then(|path| match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            let p = parse_palette(&text);
-            if p.is_none() {
-                eprintln!("whatstui: {}: no [palette] with at least bg and fg, using the usual colors", path.display());
-            }
-            p
-        }
-        Err(e) => {
-            eprintln!("whatstui: {}: {e}, using the usual colors", path.display());
-            None
-        }
-    });
-    let _ = PALETTE.set(loaded);
-}
-
-/// The `key = "#rrggbb"` lines of the `[palette]` table; other tables,
-/// comments and values are skipped. `bg` and `fg` are needed; the rest fall
-/// back to shades of those two.
-fn parse_palette(text: &str) -> Option<Palette> {
+fn parse_palette(text: &str, format: PaletteFormat) -> Option<Palette> {
+    let section = match format {
+        PaletteFormat::Custom => "palette",
+        PaletteFormat::Noctalia => "colors",
+    };
     let mut found = std::collections::HashMap::new();
     let mut table = "";
     for line in text.lines().map(str::trim) {
@@ -169,7 +141,7 @@ fn parse_palette(text: &str) -> Option<Palette> {
             table = name.trim();
             continue;
         }
-        if table != "palette" {
+        if table != section {
             continue;
         }
         let Some((k, v)) = line.split_once('=') else { continue };
@@ -179,6 +151,32 @@ fn parse_palette(text: &str) -> Option<Palette> {
         if let Some(c) = h.strip_prefix('#').filter(|h| h.chars().all(|c| c.is_ascii_hexdigit())).and_then(hex) {
             found.insert(k.trim().to_string(), c);
         }
+    }
+    let mut selected = None;
+    if format == PaletteFormat::Noctalia {
+        let colors = std::mem::take(&mut found);
+        for (key, role) in [
+            ("bg", "surface"),
+            ("fg", "on_surface"),
+            ("surface", "surface_container"),
+            ("bg_alt", "surface_container_low"),
+            ("overlay", "outline_variant"),
+            ("comment", "on_surface_variant"),
+            ("subtext", "on_surface_variant"),
+            ("blue", "primary"),
+            ("accent", "primary"),
+            ("on_accent", "on_primary"),
+            ("red", "error"),
+            ("green", "tertiary"),
+            ("cyan", "on_primary_container"),
+            ("purple", "secondary"),
+            ("pink", "on_secondary_container"),
+        ] {
+            if let Some(&color) = colors.get(role) {
+                found.insert(key.to_string(), color);
+            }
+        }
+        selected = colors.get("surface_container_highest").copied();
     }
     let (bg, fg) = (*found.get("bg")?, *found.get("fg")?);
     let get = |k: &str, d: u32| found.get(k).copied().unwrap_or(d);
@@ -202,6 +200,8 @@ fn parse_palette(text: &str) -> Option<Palette> {
         purple: get("purple", 0x8A_5A_B0),
         pink: get("pink", 0xB0_5A_90),
         accent: get("accent", blue),
+        on_accent: get("on_accent", bg),
+        selected: selected.unwrap_or(surface),
     })
 }
 
@@ -248,7 +248,7 @@ fn hi() -> u32 {
 
 /// A color of the palette, or the interface's usual one without a palette.
 fn pc(f: impl Fn(&Palette) -> u32, usual: Color) -> Color {
-    palette().map_or(usual, |p| rgb(f(p)))
+    palette().map_or(usual, |p| rgb(f(&p)))
 }
 
 fn dark(c: u32) -> Color {
@@ -294,11 +294,11 @@ pub fn field() -> Color {
 }
 /// The chat on the cursor.
 pub fn selected() -> Color {
-    pc(|p| p.surface, dark(0x2E2F2F))
+    pc(|p| p.selected, dark(0x2E2F2F))
 }
 /// A message picked.
 pub fn picked() -> Color {
-    pc(|p| p.surface, dark(0x2E2F2F))
+    pc(|p| p.selected, dark(0x2E2F2F))
 }
 /// The rule over a business's buttons, on the bubbles of the others.
 pub fn rule_in() -> Color {
@@ -366,7 +366,7 @@ pub fn yellow() -> Color {
 }
 /// Text over the accent: the palette's background, or `usual`.
 pub fn on_accent(usual: Color) -> Color {
-    pc(|p| p.bg, usual)
+    pc(|p| p.on_accent, usual)
 }
 /// The colors a group gives its members' names.
 pub fn names() -> [Color; 8] {
@@ -432,22 +432,27 @@ fn set(g: u32, bg: u32) {
     BG.store(bg, Ordering::Relaxed);
 }
 
-/// Keeps up with Omarchy's theme: `poll` reads it again when its file changes.
+/// Tracks the active palette file, with Omarchy or terminal colors as the fallback.
 pub struct Watch {
-    path: Option<PathBuf>,
-    stamp: Option<SystemTime>,
+    candidates: Vec<(PathBuf, PaletteFormat)>,
+    loaded: Option<(PathBuf, SystemTime, u64)>,
+    omarchy: Option<(PathBuf, SystemTime)>,
     at: Instant,
 }
 
 impl Watch {
-    /// At the start, before anything else reads input: Omarchy's theme, or
-    /// the terminal asked for its colors.
+    /// At startup, before the input reader starts: load a palette or query the terminal.
     pub fn start() -> Watch {
-        let mut w = Watch { path: None, stamp: None, at: Instant::now() };
-        if let Some(p) = palette() {
-            set(p.blue, p.bg);
-            FG.store(p.fg, Ordering::Relaxed);
-        } else if !w.reload() {
+        let candidates = match std::env::var_os("WHATSTUI_THEME").filter(|p| !p.is_empty()) {
+            Some(path) => vec![(PathBuf::from(path), PaletteFormat::Custom)],
+            None => vec![
+                (crate::bridge::config_dir().join("theme.toml"), PaletteFormat::Custom),
+                (crate::bridge::xdg("XDG_CONFIG_HOME", ".config").join("luciole/colors.toml"), PaletteFormat::Noctalia),
+            ],
+        };
+        let mut w = Watch { candidates, loaded: None, omarchy: None, at: Instant::now() };
+        w.reload_palette();
+        if palette().is_none() && !w.reload_omarchy() {
             if let Some((g, bg, fg)) = ask_terminal() {
                 set(g, bg);
                 if let Some(fg) = fg {
@@ -458,35 +463,55 @@ impl Watch {
         w
     }
 
-    fn reload(&mut self) -> bool {
-        let Some(path) = omarchy_conf() else { return false };
-        // Through the links: a new theme is a new file.
-        self.stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        let read = read_conf(&path);
-        self.path = Some(path);
-        match read {
-            Some((g, bg)) => {
-                set(g, bg);
-                true
+    fn reload_palette(&mut self) -> bool {
+        for (path, format) in &self.candidates {
+            let Ok(metadata) = std::fs::metadata(path) else { continue };
+            let Ok(modified) = metadata.modified() else { continue };
+            let stamp = (path.clone(), modified, metadata.len());
+            if self.loaded.as_ref() == Some(&stamp) {
+                return false;
             }
-            None => false,
+            let Some(next) = std::fs::read_to_string(path).ok().and_then(|text| parse_palette(&text, *format)) else {
+                // An in-progress rewrite can leave a partial file. Retry on
+                // the next tick, keeping the last good colors in the meantime.
+                if self.loaded.as_ref().is_some_and(|(old, ..)| old == path) {
+                    return false;
+                }
+                continue;
+            };
+            self.loaded = Some(stamp);
+            let changed = palette() != Some(next);
+            if changed {
+                set(next.blue, next.bg);
+                FG.store(next.fg, Ordering::Relaxed);
+                *PALETTE.write().unwrap() = Some(next);
+            }
+            return changed;
         }
+        false
+    }
+
+    fn reload_omarchy(&mut self) -> bool {
+        let Some(path) = omarchy_conf() else { return false };
+        let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else { return false };
+        let stamp = (path, modified);
+        if self.omarchy.as_ref() == Some(&stamp) {
+            return false;
+        }
+        let Some((g, bg)) = read_conf(&stamp.0) else { return false };
+        let changed = theme() != Some((g, bg));
+        set(g, bg);
+        self.omarchy = Some(stamp);
+        changed
     }
 
     /// Every second, whether the theme changed; true when it did.
     pub fn poll(&mut self) -> bool {
-        if self.path.is_none() || self.at.elapsed() < Duration::from_secs(1) {
+        if self.at.elapsed() < Duration::from_secs(1) {
             return false;
         }
         self.at = Instant::now();
-        let path = omarchy_conf();
-        let stamp = path.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-        if path == self.path && stamp == self.stamp {
-            return false;
-        }
-        let before = theme();
-        self.reload();
-        theme() != before
+        self.reload_palette() || (palette().is_none() && self.reload_omarchy())
     }
 }
 
@@ -555,18 +580,29 @@ mod tests {
     #[test]
     fn palette_table() {
         let text = "# light\n[palette]\nbg = \"#dcddea\"       # background\nbg_alt = '#d5d7e7'\nfg = \"#292b45\"\nblue = \"#4c59a3\"\naccent = \"#5058b1\"\n\n[other]\nsurface = \"#000000\"\n";
-        let p = parse_palette(text).expect("palette");
+        let p = parse_palette(text, PaletteFormat::Custom).expect("palette");
         assert_eq!((p.bg, p.bg_alt, p.fg, p.blue, p.accent), (0xdcddea, 0xd5d7e7, 0x292b45, 0x4c59a3, 0x5058b1));
         assert_eq!(p.surface, mix(0xdcddea, 0x292b45, 0.1));
     }
 
     #[test]
     fn palette_outside_table_ignored() {
-        assert!(parse_palette("bg = \"#000000\"\nfg = \"#ffffff\"\n").is_none());
+        assert!(parse_palette("bg = \"#000000\"\nfg = \"#ffffff\"\n", PaletteFormat::Custom).is_none());
     }
 
     #[test]
     fn palette_needs_bg_and_fg() {
-        assert!(parse_palette("[palette]\nbg = \"#000000\"\n").is_none());
+        assert!(parse_palette("[palette]\nbg = \"#000000\"\n", PaletteFormat::Custom).is_none());
+    }
+
+    #[test]
+    fn noctalia_follows_the_active_colors_table() {
+        let text = "[colors]\nsurface = '#e1e2e7'\non_surface = '#3760bf'\n\
+            primary = '#2e7de9'\non_primary = '#e1e2e7'\n\
+            surface_container = '#d0d5e3'\nsurface_container_highest = '#b6bed4'\n\
+            [dark]\nsurface = '#1a1b26'\non_surface = '#c0caf5'\n";
+        let p = parse_palette(text, PaletteFormat::Noctalia).expect("active Noctalia colors");
+        assert_eq!((p.bg, p.fg, p.blue, p.on_accent), (0xe1e2e7, 0x3760bf, 0x2e7de9, 0xe1e2e7));
+        assert_eq!((p.surface, p.selected), (0xd0d5e3, 0xb6bed4));
     }
 }

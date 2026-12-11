@@ -294,9 +294,9 @@ pub fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     let btn = Rect::new(area.x + 1 + area.width.saturating_sub(2 + btn_w) / 2, area.y, btn_w, 1).intersection(area);
     app.search_area = btn;
     let pill = Line::from(vec![
-        Span::styled(CAP_L, Style::new().fg(crate::theme::field())),
+        crate::ui::cap(CAP_L, Style::new().fg(crate::theme::field()), app.square_corners()),
         Span::styled(icon, Style::new().fg(crate::theme::meta_in()).bg(crate::theme::field())),
-        Span::styled(CAP_R, Style::new().fg(crate::theme::field())),
+        crate::ui::cap(CAP_R, Style::new().fg(crate::theme::field()), app.square_corners()),
     ]);
     f.render_widget(Paragraph::new(pill), btn);
 
@@ -389,7 +389,7 @@ pub fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     }
     f.render_widget(Paragraph::new(lines), inner);
     // The lit row's round ends, as the whole list pads it.
-    if let Some((top, h)) = lit_at.filter(|_| app.picker.is_some() && width > 1) {
+    if let Some((top, h)) = lit_at.filter(|_| app.rounded_graphics() && width > 1) {
         let (x0, cols) = (inner.x, width as u16);
         let below = top + h - 1;
         for x in x0..x0 + cols {
@@ -434,9 +434,9 @@ pub fn draw_tip(f: &mut Frame, app: &mut App) {
     let label = truncate(&label, (screen.right().saturating_sub(x + 4) as usize).min(40));
     let rect = Rect::new(x, r.y, label.width() as u16 + 4, 1).intersection(screen);
     let line = Line::from(vec![
-        Span::styled(CAP_L, Style::new().fg(crate::theme::field())),
+        crate::ui::cap(CAP_L, Style::new().fg(crate::theme::field()), app.square_corners()),
         Span::styled(format!(" {label} "), Style::new().fg(crate::theme::text()).bg(crate::theme::field())),
-        Span::styled(CAP_R, Style::new().fg(crate::theme::field())),
+        crate::ui::cap(CAP_R, Style::new().fg(crate::theme::field()), app.square_corners()),
     ]);
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(line), rect);

@@ -135,7 +135,7 @@ Device logged out. Generating a new QR…	Device logged out. Generating a new QR
 Document	Document
 download	download
 Download and show in folder	Download and show in folder
-Download from GitHub	Download from GitHub
+Download from Disroot	Download from Disroot
 Download to the Downloads folder	Download to the Downloads folder
 Download update (v{ver})	Download update (v{ver})
 downloading WhatsTUI {ver}…	downloading WhatsTUI {ver}…
@@ -348,6 +348,8 @@ Sunday	Sunday
 Symbols	Symbols
 syncing {p}%	syncing {p}%
 System tray	System tray
+Appearance	Appearance
+Square corners	Square corners
 tar didn't extract the package	tar didn't extract the package
 The bridge stopped. Log at {path}	The bridge stopped. Log at {path}
 The original message isn't loaded	The original message isn't loaded

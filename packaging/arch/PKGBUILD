@@ -1,0 +1,39 @@
+pkgname=whatstui-noctalia
+pkgver=0.7.1
+pkgrel=1
+pkgdesc='WhatsApp terminal client with live Noctalia colors'
+arch=('x86_64')
+url='https://git.disroot.org/souzaricardo/whatstui'
+license=('GPL-3.0-or-later')
+depends=('glibc' 'libgcc' 'kitty' 'hicolor-icon-theme')
+makedepends=('go' 'rust')
+checkdepends=('desktop-file-utils')
+optdepends=('mpv: audio and video playback'
+            'ffmpeg: video previews'
+            'wl-clipboard: paste media and copy messages on Wayland'
+            'zenity: file and photo picker')
+provides=('whatstui')
+conflicts=('whatstui')
+# Rust enables its own LTO; GCC LTO objects from ring can't be linked into it.
+options=('!lto')
+_app_id=local.whatstui.Chat
+
+build() {
+  cd "$startdir/../.."
+  CARGO_TARGET_DIR="$srcdir/target" CFLAGS="${CFLAGS//-march=native/-march=x86-64}" \
+    cargo build --release --locked
+}
+
+check() {
+  cd "$startdir/../.."
+  "$srcdir/target/release/whatstui" --version | grep -Fx "whatstui $pkgver"
+  desktop-file-validate "assets/$_app_id.desktop"
+}
+
+package() {
+  cd "$startdir/../.."
+  install -Dm755 "$srcdir/target/release/whatstui" "$pkgdir/usr/bin/whatstui"
+  install -Dm644 "assets/$_app_id.desktop" "$pkgdir/usr/share/applications/$_app_id.desktop"
+  install -Dm644 assets/whatstui.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_app_id.svg"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE COPYING NOTICE
+}

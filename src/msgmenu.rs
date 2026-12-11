@@ -967,7 +967,7 @@ pub fn draw_checks(f: &mut Frame, app: &mut App, area: Rect) {
         }
         let on = s.ids.contains(&h.id);
         if on {
-            for y in crate::ui::lit_rows(h.rect, area, app.picker.is_some()) {
+            for y in crate::ui::lit_rows(h.rect, area, app.rounded_graphics()) {
                 for x in area.left()..area.right() {
                     let cell = &mut f.buffer_mut()[(x, y)];
                     if cell.bg == Color::Reset {
@@ -993,7 +993,7 @@ pub fn draw_pick(f: &mut Frame, app: &mut App, area: Rect) {
     }
     let Some((_, id)) = app.picked() else { return };
     let Some(r) = app.bubbles.iter().find(|h| h.id == id).map(|h| h.rect) else { return };
-    for y in crate::ui::lit_rows(r, area, app.picker.is_some()) {
+    for y in crate::ui::lit_rows(r, area, app.rounded_graphics()) {
         for x in area.left()..area.right() {
             let cell = &mut f.buffer_mut()[(x, y)];
             if cell.bg == Color::Reset {
@@ -1107,7 +1107,7 @@ pub fn draw_reply(f: &mut Frame, app: &mut App, area: Rect) {
         .collect();
     let h = lines.len();
     f.render_widget(Paragraph::new(lines), area);
-    if app.picker.is_some() && w > 2 {
+    if app.rounded_graphics() && w > 2 {
         for (row, col, d) in box_corners(0, h, 0, w, crate::theme::day_pill(), TL | BL) {
             draw_deco(f, app, d, area.x + col as u16, area.y + row as u16);
         }
@@ -1214,9 +1214,9 @@ fn draw_dialog(f: &mut Frame, app: &mut App) {
         let (fg, fill) = if lit { (crate::theme::on_accent(Color::Rgb(0x11, 0x1B, 0x21)), green()) } else { (green(), crate::theme::menu_hover()) };
         let text = Style::new().fg(fg).bg(fill).add_modifier(Modifier::BOLD);
         spans.extend([
-            Span::styled(CAP_L, Style::new().fg(fill).bg(crate::theme::menu_bg())),
+            crate::ui::cap(CAP_L, Style::new().fg(fill).bg(crate::theme::menu_bg()), app.square_corners()),
             Span::styled(format!(" {} ", choice_label(*c)), text),
-            Span::styled(CAP_R, Style::new().fg(fill).bg(crate::theme::menu_bg())),
+            crate::ui::cap(CAP_R, Style::new().fg(fill).bg(crate::theme::menu_bg()), app.square_corners()),
             Span::styled("  ", bg),
         ]);
         app.msg_menu.buttons.push((Rect::new(bx, y, btn_w(*c) as u16, 1), *c));

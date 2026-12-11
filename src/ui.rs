@@ -48,18 +48,26 @@ pub(crate) fn dim() -> Style {
 }
 
 /// A pill in the middle of the conversation: a day, the unread divider.
-fn pill_line(label: String, fg: Color, width: usize) -> Line<'static> {
+pub(crate) fn cap(glyph: &'static str, style: Style, square: bool) -> Span<'static> {
+    if square {
+        Span::styled(" ", style.bg(style.fg.unwrap_or(Color::Reset)))
+    } else {
+        Span::styled(glyph, style)
+    }
+}
+
+fn pill_line(label: String, fg: Color, width: usize, square: bool) -> Line<'static> {
     let pad = width.saturating_sub(label.width() + 2) / 2;
     let mut spans = vec![Span::raw(" ".repeat(pad))];
-    spans.extend(pill(label, fg, crate::theme::day_pill()));
+    spans.extend(pill(label, fg, crate::theme::day_pill(), square));
     Line::from(spans)
 }
 
-fn pill(text: String, fg: Color, bg: Color) -> Vec<Span<'static>> {
+fn pill(text: String, fg: Color, bg: Color, square: bool) -> Vec<Span<'static>> {
     vec![
-        Span::styled(CAP_L, Style::new().fg(bg)),
+        cap(CAP_L, Style::new().fg(bg), square),
         Span::styled(text, Style::new().fg(fg).bg(bg)),
-        Span::styled(CAP_R, Style::new().fg(bg)),
+        cap(CAP_R, Style::new().fg(bg), square),
     ]
 }
 
@@ -243,6 +251,9 @@ fn play_picture(pause: bool, color: [u8; 3], w: u32, h: u32) -> DynamicImage {
 /// The button down to the newest message, as WhatsApp Web's: a round
 /// one with a chevron, over `r`. False without pictures.
 fn draw_newest_btn(f: &mut Frame, app: &mut App, r: Rect) -> bool {
+    if app.square_corners() {
+        return false;
+    }
     let (Some((w, h)), Some(picker)) = (cell_px(app), app.picker.as_ref()) else { return false };
     let key = ("newest".to_string(), r.width, r.height);
     if !app.protocols.contains_key(&key) {
@@ -440,7 +451,7 @@ fn draw_pad(f: &mut Frame, app: &mut App, under: Option<Piece>, over: Option<Pie
 /// shown, the one past the last and all of them; `below`: the row under
 /// the conversation is bare, for the newest bubble's.
 fn draw_pads(f: &mut Frame, app: &mut App, spots: &[Spot], area: Rect, (start, end, total): (usize, usize, usize), top_pad: u16, below: bool) {
-    if cell_px(app).is_none() {
+    if !app.rounded_graphics() {
         return;
     }
     let shown = |row: usize| row >= start && row < end;
@@ -633,8 +644,8 @@ fn qr_view(f: &mut Frame, app: &mut App, code: &str, area: Rect) {
     if (area.width as usize) < total || (area.height as usize) < rows + text.len() + 1 {
         return center(f, area, vec![Line::from(tr!("Make the terminal bigger to show the QR (needs {total}×{rows}).", rows =  rows + 4, total = total))]);
     }
-    // Two modules per cell, in the terminal's own colors: its text's for the
-    // light ones, its background for the dark.
+    // Keep the code readable on both dark and light terminal palettes.
+    let ink = Style::new().fg(Color::Rgb(255, 255, 255)).bg(Color::Rgb(0, 0, 0));
     let glyph = |up: bool, down: bool| match (!up, !down) {
         (true, true) => "█",
         (true, false) => "▀",
@@ -643,19 +654,17 @@ fn qr_view(f: &mut Frame, app: &mut App, code: &str, area: Rect) {
     };
     let mut lines: Vec<Line> = (0..total)
         .step_by(2)
-        .map(|y| Line::from((0..total).map(|x| Span::raw(glyph(dark(x, y), dark(x, y + 1)))).collect::<Vec<_>>()))
+        .map(|y| Line::from((0..total).map(|x| Span::styled(glyph(dark(x, y), dark(x, y + 1)), ink)).collect::<Vec<_>>()))
         .collect();
     lines.push(Line::default());
     lines.extend(text);
     center(f, area, lines);
 }
 
-/// The QR code as a picture, small and sharp: a few pixels a module, in the
-/// theme's text color (light) and background (dark), the text under it.
+/// The QR code as a sharp black-on-white picture, with the text under it.
 /// False without pictures in the terminal.
 fn qr_picture(f: &mut Frame, app: &mut App, code: &str, total: usize, dark: &dyn Fn(usize, usize) -> bool, area: Rect, text: &[Line<'static>]) -> bool {
     let Some((cw, ch)) = cell_px(app) else { return false };
-    let (light, back) = crate::theme::fg_bg().unwrap_or(([0xFF; 3], [0; 3]));
     // About a fifth of a row a module: small, and still well over what a
     // phone's camera needs.
     let m = (ch / 5).max(3);
@@ -665,7 +674,7 @@ fn qr_picture(f: &mut Frame, app: &mut App, code: &str, total: usize, dark: &dyn
     if area.width < cols || area.height < h {
         return false;
     }
-    let key = (format!("qr-{code}-{light:?}-{back:?}"), cols, rows);
+    let key = (format!("qr-{code}"), cols, rows);
     if !app.protocols.contains_key(&key) {
         // The cells' whole size, the code in the middle, the rest see-through.
         let (w, hp) = (cols as u32 * cw, rows as u32 * ch);
@@ -673,8 +682,8 @@ fn qr_picture(f: &mut Frame, app: &mut App, code: &str, total: usize, dark: &dyn
         let mut img = RgbaImage::new(w, hp);
         for y in 0..side {
             for x in 0..side {
-                let c = if dark((x / m) as usize, (y / m) as usize) { back } else { light };
-                img.put_pixel(ox + x, oy + y, Rgba([c[0], c[1], c[2], 255]));
+                let c = if dark((x / m) as usize, (y / m) as usize) { 0 } else { 255 };
+                img.put_pixel(ox + x, oy + y, Rgba([c, c, c, 255]));
             }
         }
         let Some(picker) = app.picker.as_ref() else { return false };
@@ -807,7 +816,8 @@ fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     // The search field, a pill across the column. With pictures it's a row
     // taller, half a row of it over the text and half under.
     let field_w = (area.width as usize).saturating_sub(4);
-    let tall = cell_px(app).filter(|&(w, h)| field_w + 2 >= 2 * h.div_ceil(w) as usize + 8);
+    let square = app.square_corners();
+    let tall = cell_px(app).filter(|&(w, h)| !square && field_w + 2 >= 2 * h.div_ceil(w) as usize + 8);
     // Each round end's cells in the text's row: a glyph, or a picture as
     // wide as the pill is round (a row, from its middle to its edge).
     let cap = tall.map_or(1, |(w, h)| h.div_ceil(w) as usize);
@@ -822,7 +832,7 @@ fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     let icon_fg = if searching { green() } else { crate::theme::meta_in() };
     let text = truncate(&text, inside.saturating_sub(4));
     let pad = inside.saturating_sub(3 + text.width());
-    let end = |glyph| if tall.is_some() { Span::raw(" ".repeat(cap)) } else { Span::styled(glyph, Style::new().fg(crate::theme::field())) };
+    let end = |glyph| if tall.is_some() { Span::raw(" ".repeat(cap)) } else { self::cap(glyph, Style::new().fg(crate::theme::field()), square) };
     let mut search = vec![Span::raw(" "), end(CAP_L)];
     search.push(Span::styled(format!("{SEARCH}  "), Style::new().fg(icon_fg).bg(crate::theme::field())));
     search.push(Span::styled(text, Style::new().fg(fg).bg(crate::theme::field())));
@@ -849,7 +859,7 @@ fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
         if x + w <= area.right() {
             app.chips.push((Rect::new(x, area.y + 2 + 2 * lift, w, 1), filter));
         }
-        chip_spans.extend(pill(text, fg, bg));
+        chip_spans.extend(pill(text, fg, bg, square));
         chip_spans.push(Span::raw(" "));
         x += w + 1;
     }
@@ -936,7 +946,7 @@ fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
             }
             Item::Back => lines.push(lead_row("←", Span::styled(tr!("Archived"), Style::new().fg(crate::theme::text()).bold()), None, width, avatar_w, on)),
             Item::Chat(c) => {
-                lines.extend(chat_item(c, width, avatar_w, on, app.typing.contains_key(&c.jid), app.draft_line(&c.jid)));
+                lines.extend(chat_item(c, width, avatar_w, on, app.typing.contains_key(&c.jid), app.draft_line(&c.jid), square));
                 pictures.push((y, c.jid.clone(), c.group));
                 statuses.push((y, h, c.status));
                 // The chevron chat_item put by the time opens its menu.
@@ -989,7 +999,7 @@ fn sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     // Pictures at hand: half a row of air above the lines and half below,
     // as WhatsApp pads the selected chat. The row of air under it gives its
     // upper half, the one over it (the chat above's) its lower half.
-    if let Some((top, h)) = lit_at.filter(|_| app.picker.is_some() && width > 1) {
+    if let Some((top, h)) = lit_at.filter(|_| app.rounded_graphics() && width > 1) {
         let (x0, cols) = (inner.x, width as u16);
         let blank = |f: &mut Frame, y: u16| (x0..x0 + cols).all(|x| f.buffer_mut()[(x, y)].symbol() == " ");
         let below = top + h - 1;
@@ -1128,7 +1138,7 @@ fn ticks(status: u8) -> (&'static str, Color) {
     }
 }
 
-fn chat_item(c: &Chat, width: usize, avatar: Option<u16>, lit: bool, typing: bool, draft: Option<String>) -> [Line<'static>; 2] {
+fn chat_item(c: &Chat, width: usize, avatar: Option<u16>, lit: bool, typing: bool, draft: Option<String>, square: bool) -> [Line<'static>; 2] {
     let bg = if lit { Style::new().bg(crate::theme::selected()) } else { Style::new() };
     let lead = lead(avatar);
     let unread = c.unread > 0;
@@ -1167,7 +1177,7 @@ fn chat_item(c: &Chat, width: usize, avatar: Option<u16>, lit: bool, typing: boo
             right.push(Span::raw(" "));
         }
         let badge = if c.muted { crate::theme::meta_in() } else { green() };
-        right.extend(pill(c.unread.to_string(), crate::theme::on_accent(Color::Black), badge));
+        right.extend(pill(c.unread.to_string(), crate::theme::on_accent(Color::Black), badge, square));
     }
     let right_w: usize = right.iter().map(|s| s.content.width()).sum();
     let mut left: Vec<Span> = vec![Span::raw(lead)];
@@ -1309,7 +1319,7 @@ fn conversation(f: &mut Frame, app: &mut App, area: Rect) {
         }
     }
     let unread = app.unread_mark.as_ref().filter(|u| u.chat == jid).and_then(|u| Some((u.id.clone()?, u.count)));
-    let (lines, decos, starts, bigs, links, audios, pics, senders, mut spots) = message_lines(msgs, msgs_area.width as usize, group, faces, cell_px(app), now, unread.as_ref().map(|(id, n)| (id.as_str(), *n)), &|id: &str| app.expanded.contains(&(jid.clone(), id.to_string())));
+    let (lines, decos, starts, bigs, links, audios, pics, senders, mut spots) = message_lines(msgs, msgs_area.width as usize, group, faces, cell_px(app), now, unread.as_ref().map(|(id, n)| (id.as_str(), *n)), &|id: &str| app.expanded.contains(&(jid.clone(), id.to_string())), app.square_corners());
     let h = msgs_area.height as usize;
     if let Some(&(_, row)) = unread.as_ref().filter(|_| to_unread).and_then(|(id, _)| starts.iter().find(|(m, _)| m == id)) {
         app.scroll = lines.len().saturating_sub(row.saturating_sub(3) + h);
@@ -1411,7 +1421,7 @@ fn conversation(f: &mut Frame, app: &mut App, area: Rect) {
     // Web does, fading after a couple of seconds.
     if let Some((id, at)) = app.flash.clone() {
         let t = at.elapsed().as_secs_f32();
-        let padded = cell_px(app).is_some();
+        let padded = app.rounded_graphics();
         match app.bubbles.iter().find(|h| h.id == id).map(|h| h.rect) {
             _ if t >= FLASH_SECS => app.flash = None,
             Some(r) => {
@@ -1455,7 +1465,7 @@ fn conversation(f: &mut Frame, app: &mut App, area: Rect) {
         if !draw_newest_btn(f, app, r) {
             let label = format!(" {DOWN} ");
             let r = Rect { y: r.y + 1, width: label.width() as u16 + 2, height: 1, ..r };
-            f.render_widget(Paragraph::new(Line::from(pill(label, crate::theme::meta_in(), crate::theme::rule_in()))), r);
+            f.render_widget(Paragraph::new(Line::from(pill(label, crate::theme::meta_in(), crate::theme::rule_in(), app.square_corners()))), r);
         }
         app.newest_btn = r;
     }
@@ -1482,7 +1492,7 @@ fn conversation(f: &mut Frame, app: &mut App, area: Rect) {
 fn input_box(f: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focus == Focus::Input;
     let picking = app.picked().is_some();
-    let rounded = app.picker.is_some();
+    let rounded = app.rounded_graphics();
     let box_w = (area.width as usize).saturating_sub(2);
     // The clip and the smiley come before the text, as on WhatsApp Web.
     let width = box_w.saturating_sub(6 + ICONS_W);
@@ -1755,7 +1765,7 @@ fn first_unread(msgs: &[Msg], count: usize) -> Option<String> {
 /// `unread`: the first unread message and how many came, for the divider over it.
 /// `opened`: a long message opened past its "Ler mais".
 #[allow(clippy::too_many_arguments)]
-fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, cell: Option<(u32, u32)>, now: Option<&Now>, unread: Option<(&str, usize)>, opened: &dyn Fn(&str) -> bool) -> Bubbles {
+fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, cell: Option<(u32, u32)>, now: Option<&Now>, unread: Option<(&str, usize)>, opened: &dyn Fn(&str) -> bool, square: bool) -> Bubbles {
     let mut out: Vec<Line<'static>> = Vec::new();
     let mut decos = Vec::new();
     let mut starts = Vec::new();
@@ -1765,7 +1775,8 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
     let mut pics = Vec::new();
     let mut senders = Vec::new();
     let mut spots = Vec::new();
-    let rounded = cell.is_some();
+    let graphics = cell.is_some();
+    let rounded = graphics && !square;
     // Others' bubbles start after the pictures' column and a blank.
     let face_w = faces.map_or(0, |w| w as usize + 1);
     let left = 2 + face_w;
@@ -1783,7 +1794,7 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
         let day = t.date_naive();
         if prev_day != Some(day) {
             out.push(Line::default());
-            out.push(pill_line(format!(" {} ", day_label(t)), crate::theme::meta_in(), width));
+            out.push(pill_line(format!(" {} ", day_label(t)), crate::theme::meta_in(), width, square));
             prev_day = Some(day);
             prev_sender = None;
         }
@@ -1793,14 +1804,14 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
                 _ => tr!(" {n} unread messages ", n = n),
             };
             out.push(Line::default());
-            out.push(pill_line(label, green(), width));
+            out.push(pill_line(label, green(), width, square));
             prev_sender = None;
         }
         // A call: a pill in the middle, as the day's, with no menu.
         if let Some(c) = &m.call {
             out.push(Line::default());
             starts.push((m.id.clone(), out.len()));
-            out.push(call_line(c, m.from_me, &t.format("%H:%M").to_string(), width));
+            out.push(call_line(c, m.from_me, &t.format("%H:%M").to_string(), width, square));
             prev_sender = None;
             continue;
         }
@@ -1845,14 +1856,14 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
             if m.from_me {
                 decos.push((out.len(), px + 1 + tick_col, Deco::Ticks(m.status, ticks(m.status).1)));
             }
-            let mut spans = vec![Span::raw(" ".repeat(px)), Span::styled(CAP_L, Style::new().fg(crate::theme::day_pill()))];
+            let mut spans = vec![Span::raw(" ".repeat(px)), cap(CAP_L, Style::new().fg(crate::theme::day_pill()), square)];
             spans.extend(stamp);
-            spans.push(Span::styled(CAP_R, Style::new().fg(crate::theme::day_pill())));
+            spans.push(cap(CAP_R, Style::new().fg(crate::theme::day_pill()), square));
             out.push(Line::from(spans));
             let (sx, sw) = (ex.min(px), (ex + ew).max(px + pw) - ex.min(px));
             let top = out.len() - 1 - eh as usize;
             spots.push(Spot { id: m.id.clone(), top, rows: eh as usize + 1, x: sx, w: sw, from_me: m.from_me, quote: None, name: name_at, sender: m.sender.clone(), pill: None, more: None, pad: None, glyphs: Vec::new(), caption: false });
-            push_reactions(&mut out, &mut spots, m, sx, sw, width);
+            push_reactions(&mut out, &mut spots, m, sx, sw, width, square);
             prev_sender = Some(m.sender.as_str());
             continue;
         }
@@ -1990,7 +2001,7 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
         let mut footer = vec![Span::styled(t.format("%H:%M").to_string(), meta)];
         let (tick_text, tick_color) = ticks(m.status);
         let tick_color = if tick_color == crate::theme::meta_in() { meta_fg } else { tick_color };
-        if m.from_me && rounded {
+        if m.from_me && graphics {
             // Blanks the ticks' picture goes over.
             footer.push(Span::styled(" ".repeat(crate::ticks::CELLS as usize), Style::new().bg(bg)));
         } else if m.from_me {
@@ -2074,14 +2085,12 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
             out.push(Line::from(spans));
         }
         // Its corners and tail go with its padding, as it's drawn (`draw_pads`).
-        if rounded {
-            if !quote_rows.is_empty() {
-                // The bar's side stays square.
-                decos.extend(box_corners(top + quote_rows.start, quote_rows.len(), x + 1, content_w, quote_bg, TL | BL));
-            }
-            if m.from_me {
-                decos.push((top + footer_row, x + 1 + content_w - crate::ticks::CELLS as usize, Deco::Ticks(m.status, tick_color)));
-            }
+        if rounded && !quote_rows.is_empty() {
+            // The bar's side stays square.
+            decos.extend(box_corners(top + quote_rows.start, quote_rows.len(), x + 1, content_w, quote_bg, TL | BL));
+        }
+        if graphics && m.from_me {
+            decos.push((top + footer_row, x + 1 + content_w - crate::ticks::CELLS as usize, Deco::Ticks(m.status, tick_color)));
         }
         link_cells.extend(pieces.into_iter().map(|(r, c, w, url)| (top + r, x + 1 + c, w, url)));
         if let Some((md, (pw, ph))) = media {
@@ -2092,7 +2101,7 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
         if let (Some(a), Some((row, icon_w, track, track_w, state))) = (audio, player) {
             let col = x + 2;
             // The button's a picture, but for the spinner while it downloads.
-            if rounded && state != Some(State::Loading) {
+            if graphics && state != Some(State::Loading) {
                 let color = if a.playable { crate::theme::play() } else { meta_fg };
                 decos.push((top + row, col + icon_w + 1, Deco::Play(state == Some(State::Playing), color)));
             }
@@ -2113,7 +2122,7 @@ fn message_lines(msgs: &[Msg], width: usize, group: bool, faces: Option<u16>, ce
         let name = name_w.map(|w| (top, x + 1, w));
         spots.push(Spot { id: m.id.clone(), top, rows: n, x, w: bw, from_me: m.from_me, quote, name, sender: m.sender.clone(), pill: None, more: more.map(|(r, c, w, grow)| (top + r, x + 1 + c, w, grow)), pad: Some((bg, first)),
             glyphs: glyphs.into_iter().map(|(r, cells)| (top + r, cells.into_iter().map(|(c, w, a, b)| (x + 1 + c, w, a, b)).collect())).collect(), caption: media.is_some() });
-        push_reactions(&mut out, &mut spots, m, x, bw, width);
+        push_reactions(&mut out, &mut spots, m, x, bw, width, square);
         prev_sender = Some(m.sender.as_str());
     }
     (out, decos, starts, bigs, link_cells, audios, pics, senders, spots)
@@ -2141,7 +2150,7 @@ fn place_text(m: &Msg, map: bool) -> Option<(String, usize)> {
 /// to the message's spot, the last one.
 /// A call in its chat, as WhatsApp Web words it: what it was, how it went
 /// (or how long it lasted) and when; a missed one in red.
-fn call_line(c: &crate::bridge::Call, from_me: bool, time: &str, width: usize) -> Line<'static> {
+fn call_line(c: &crate::bridge::Call, from_me: bool, time: &str, width: usize, square: bool) -> Line<'static> {
     let missed = c.outcome == "missed" && !from_me;
     let icon = if c.video { VIDEO_CALL_ICON } else { CALL_ICON };
     let what = match (c.video, c.group) {
@@ -2169,11 +2178,11 @@ fn call_line(c: &crate::bridge::Call, from_me: bool, time: &str, width: usize) -
     let lead = if missed { crate::theme::closed() } else { crate::theme::meta_in() };
     Line::from(vec![
         Span::raw(" ".repeat(pad)),
-        Span::styled(CAP_L, Style::new().fg(crate::theme::day_pill())),
+        cap(CAP_L, Style::new().fg(crate::theme::day_pill()), square),
         Span::styled(head, bg.fg(lead)),
         Span::styled(what, bg.fg(if missed { crate::theme::closed() } else { crate::theme::text() })),
         Span::styled(tail, bg.fg(crate::theme::meta_in())),
-        Span::styled(CAP_R, Style::new().fg(crate::theme::day_pill())),
+        cap(CAP_R, Style::new().fg(crate::theme::day_pill()), square),
     ])
 }
 
@@ -2192,7 +2201,7 @@ fn call_length(secs: u64) -> String {
     }
 }
 
-fn push_reactions(out: &mut Vec<Line<'static>>, spots: &mut [Spot], m: &Msg, x: usize, w: usize, width: usize) {
+fn push_reactions(out: &mut Vec<Line<'static>>, spots: &mut [Spot], m: &Msg, x: usize, w: usize, width: usize, square: bool) {
     if m.reactions.is_empty() {
         return;
     }
@@ -2208,7 +2217,7 @@ fn push_reactions(out: &mut Vec<Line<'static>>, spots: &mut [Spot], m: &Msg, x: 
     let pw = label.width() + 2;
     let col = if m.from_me { (x + w).saturating_sub(pw + 1) } else { x + 1 }.min(width.saturating_sub(pw));
     let mut spans = vec![Span::raw(" ".repeat(col))];
-    spans.extend(pill(label, crate::theme::text(), crate::theme::field()));
+    spans.extend(pill(label, crate::theme::text(), crate::theme::field(), square));
     if let Some(s) = spots.last_mut() {
         s.pill = Some((out.len(), col, pw));
     }
@@ -2434,7 +2443,7 @@ fn profile_panel(f: &mut Frame, app: &mut App, area: Rect, beside: bool) {
                     let gap = room.saturating_sub(name.width() + tag_w);
                     let mut top = vec![Span::raw(lead.clone()), Span::styled(name, text), Span::raw(" ".repeat(gap))];
                     if m.admin {
-                        top.extend(pill(tag.into(), chip_on_text(), chip_on()));
+                        top.extend(pill(tag.into(), chip_on_text(), chip_on(), app.square_corners()));
                     }
                     lines.push(Line::from(top));
                     lines.push(Line::from(vec![Span::raw(lead.clone()), Span::styled(truncate(&sub, room), meta)]));

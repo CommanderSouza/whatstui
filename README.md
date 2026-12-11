@@ -1,10 +1,11 @@
-# WhatsTUI
-
-![whatstui: WhatsApp in your terminal, built in Rust](assets/cover.png)
+# WhatsTUI for Noctalia
 
 A lightweight WhatsApp client for the terminal. It links to your phone as
 another device (like WhatsApp Web) and shows your chats, groups, pictures,
-voice notes and contact details in a terminal UI.
+voice notes and contact details in a terminal UI. This fork follows Noctalia's
+palette live and adds square corners while keeping upstream's layout and controls.
+
+![WhatsTUI with the Noctalia palette and square corners](docs/screenshot.png)
 
 The WhatsApp side is a small Go helper built on
 [whatsmeow](https://github.com/tulir/whatsmeow), carried inside the
@@ -42,21 +43,18 @@ The full one-minute promo, with sound: [promo.mp4](https://github.com/leonavas/w
   for sharper video previews, `wl-paste` or
   `xclip` to paste pictures, `zenity`, `yad` or `kdialog` to pick files.
 
-## Install
+## Install on Arch or CachyOS
+
+From a clone of this fork:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/leonavas/whatstui/master/install.sh | sh
+mise install
+mkdir -p dist
+PKGDEST="$PWD/dist" mise exec -- makepkg -D packaging/arch -Cfd
 ```
 
-The script ([install.sh](install.sh)) downloads the latest
-[release](https://github.com/leonavas/whatstui/releases) for your
-architecture (built on Ubuntu 24.04, so glibc 2.39 or newer), checks its
-SHA-256 and puts `whatstui` in `~/.local/bin`, without sudo, plus its
-desktop entry and icon in `~/.local/share`, so it shows in your app launcher.
-It warns when that folder is not on your `PATH`. `WHATSTUI_INSTALL_DIR`
-changes the folder and `WHATSTUI_VERSION=v0.1.0` picks a version.
-Installed this way, whatstui updates itself (see [Auto-update](#auto-update));
-running the script again also updates it.
+Install the `whatstui-noctalia` package from `dist/` with `sudo pacman -U`.
+Then open **WhatsTUI** from the launcher (Kitty) or run `whatstui` in your terminal.
 
 ### Upgrading from whatsapp-tui
 
@@ -76,29 +74,18 @@ SQLite through cgo). The repository pins Go with [mise](https://mise.jdx.dev):
 `mise install`, and the build finds it through `mise exec` when `go` isn't on
 your `PATH`.
 
-Then either:
+From this checkout:
 
 ```sh
-cargo install --locked --git https://github.com/leonavas/whatstui
-```
-
-or, from a clone:
-
-```sh
-cargo build --release
+mise exec -- cargo build --release --locked
 ./target/release/whatstui
 ```
-
-`assets/` has the icon and a desktop entry (`whatstui.desktop`, which
-opens it in a terminal with the window class `org.omarchy.whatstui`).
-`assets/icons/<set>/whatstui.svg.tpl` are the Omarchy icon set templates
-(Papercraft and Arcade): on Omarchy, install.sh copies them to
-`~/.config/omarchy/icons/<set>/`, so the launcher icon follows the theme.
 
 ## Link your phone
 
 The first start shows a QR code: scan it in WhatsApp on your phone, under
 **Linked devices**. The session is kept in `~/.local/share/whatstui/`.
+Moving from ZapFast? Pair this app separately; it uses its own session and storage.
 
 ## Keys
 
@@ -138,7 +125,7 @@ The first start shows a QR code: scan it in WhatsApp on your phone, under
 | `Alt+E` / `Alt+A` | the emoji panel / attach files |
 | `Ctrl+V` | paste a picture or files |
 | `Alt+S` / `,` | your account: pause notifications, profile, settings, shortcuts, disconnect |
-| `Ctrl+/` / `?` | the keyboard shortcuts (`?` from the chat list) |
+| `F1` / `Ctrl+/` / `?` | the keyboard shortcuts (`?` from the chat list) |
 | `Ctrl+C` with messages picked or text selected | copy them (one message, its text; more, a line each with time and author) |
 | `q`, `Ctrl+C` | quit |
 
@@ -153,6 +140,7 @@ The mouse works too: click chats, links, audio players, photos and videos (open
 them in the viewer; a click outside the picture closes it), a business message's link buttons, the clip
 and the smiley in the message box, and your name at the foot of the chat
 list; right-click a chat (or click the chevron by its time) for its menu.
+Use the wheel over the chat list or conversation to scroll it, and drag the divider to resize the list.
 
 Hovering a message shows a chevron in its corner (a right-click, or `m` on
 a picked message, does the same) with its menu: **Responder**, **Copiar**, **Editar** (yours, for 15
@@ -229,11 +217,19 @@ photos, read receipts, whether Enter sends and the update check; they're kept
 as `key = value` lines in `~/.config/whatstui/config` (`tray`,
 `sidebar_avatars`, `read_receipts`, `enter_sends`, `auto_update`).
 
-## Colors
+## Appearance
 
-[#colors](#colors)
+The TUI automatically reads the active `[colors]` table from Noctalia's generated
+`$XDG_CONFIG_HOME/luciole/colors.toml` (`~/.config/luciole/colors.toml` by default).
+Enable the Luciole template in Noctalia if this file is missing. Palette changes
+appear within about a second of Noctalia writing the file.
 
-By default the interface keeps WhatsApp Web's dark colors, with the greens following your terminal's. To use your own, put a `[palette]` in `~/.config/whatstui/theme.toml` (or point `WHATSTUI_THEME` at a file, for one run: `WHATSTUI_THEME=~/light.toml whatstui`):
+Square corners are on by default. Toggle them live under **Alt+S → Settings → Appearance**,
+or put `square_corners = false` in `~/.config/whatstui/config` and reopen the app.
+
+A custom `[palette]` in `~/.config/whatstui/theme.toml` takes priority over Noctalia.
+Set `WHATSTUI_THEME="$HOME/light.toml"` for a one-run override. Without a palette
+file, the usual upstream terminal colors are used.
 
 ```
 [palette]
@@ -287,37 +283,19 @@ Update it with `omarchy plugin update leonavas.whatsapp-tui`, then
 tray icon off in Settings (your name › Configurações), or with `tray = false`
 in the config. Remove it with `omarchy plugin remove leonavas.whatsapp-tui`.
 
-## Auto-update
+## Updates
 
-Every time it starts, and every 6 hours while open, whatstui asks GitHub
-for the latest release in the background (errors are ignored). When there is
-a newer one, a small green "↑ X.Y.Z" button shows at the right of your name in
-the account button, at the bottom of the sidebar. Nothing is downloaded until
-you click it:
-
-- If whatstui was installed from a release into a folder you can write to
-  (like `~/.local/bin`, where install.sh puts it), the click downloads the
-  archive for your architecture, checks its SHA-256 and replaces
-  `whatstui` in place (and the desktop entry and icons, if install.sh put
-  them in `~/.local/share`). The button reads "atualizando…" meanwhile, then
-  "↻ reiniciar": click it (or press `Ctrl+O`) to restart into the new version
-  in the same terminal; the WhatsApp helper stops and the new one starts with
-  its own. On failure the button comes back and the error shows in the status
-  line.
-- If the binary belongs to something else (`~/.cargo/bin`, `/usr`, `/opt`,
-  `/nix`) or the folder is read-only, the click only tells in the status line
-  how to update (for cargo, the `cargo install` command above).
-
-Development builds (`target/`) never check, unless `WHATSTUI_UPDATE_DEV=1`
-is set: then the button shows (with a made-up version when there is no
-release) and a click only says it is a development build.
-
-`whatstui update` checks and installs right away, printing what it does,
-and "Procurar atualizações" in the account menu checks right away from the app
-(also with `auto_update = false`). Turn the automatic check off in Settings
-(your name › Configurações › Atualizações), or with `auto_update = false` in
-the config.
+Rebuild and reinstall the Arch package to update this fork. Its optional
+release checker points to the fork's Disroot repository and is off by default.
 
 ## License
 
-Apache-2.0. See [NOTICE](NOTICE) for the trademarks and third-party data.
+The fork is distributed under [GPL-3.0-or-later](COPYING). The original
+Apache-2.0 grant remains in [LICENSE](LICENSE), with upstream notices in [NOTICE](NOTICE).
+
+## Credits
+
+Thanks to these open source projects:
+
+- [WhatsTUI](https://github.com/leonavas/whatstui) (Apache-2.0): the fork base, including the TUI, shortcuts, mouse controls, WhatsApp bridge, and artwork.
+- [Noctalia](https://github.com/noctalia-dev/noctalia) (MIT): the live Luciole palette.

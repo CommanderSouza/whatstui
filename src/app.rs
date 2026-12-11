@@ -1557,6 +1557,14 @@ impl App {
         self.scroll = 0;
     }
 
+    pub(crate) fn square_corners(&self) -> bool {
+        self.settings.on(crate::config::SQUARE_CORNERS)
+    }
+
+    pub(crate) fn rounded_graphics(&self) -> bool {
+        !self.square_corners() && self.picker.is_some()
+    }
+
     fn mouse(&mut self, m: MouseEvent) {
         // The divider being dragged keeps the mouse until let go; so does a
         // selection being dragged over the messages.

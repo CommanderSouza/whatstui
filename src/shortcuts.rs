@@ -146,7 +146,7 @@ fn sections(app: &App) -> Vec<Section> {
             tr!("App"),
             vec![
                 ("Alt+S / ,", tr!("Account menu")),
-                ("Ctrl+/ / ?", tr!("Keyboard shortcuts")),
+                ("F1 / Ctrl+/ / ?", tr!("Keyboard shortcuts")),
                 ("↑ ↓ Enter Esc", tr!("Move, choose and close in menus")),
                 ("Ctrl+O", tr!("Restart into the installed version")),
                 ("q / Ctrl+C", tr!("Quit")),
@@ -155,16 +155,16 @@ fn sections(app: &App) -> Vec<Section> {
     ]
 }
 
-fn chip(key: &str) -> [Span<'static>; 3] {
+fn chip(key: &str, square: bool) -> [Span<'static>; 3] {
     [
-        Span::styled(CAP_L, Style::new().fg(crate::theme::key())),
+        crate::ui::cap(CAP_L, Style::new().fg(crate::theme::key()), square),
         Span::styled(key.to_string(), Style::new().fg(crate::theme::text()).bg(crate::theme::key())),
-        Span::styled(CAP_R, Style::new().fg(crate::theme::key())),
+        crate::ui::cap(CAP_R, Style::new().fg(crate::theme::key()), square),
     ]
 }
 
 /// A key as it's written in `sections`, in chips.
-fn chips(spec: &str) -> Vec<Span<'static>> {
+fn chips(spec: &str, square: bool) -> Vec<Span<'static>> {
     let mut out = Vec::new();
     for (i, alt) in spec.split(" / ").enumerate() {
         if i > 0 {
@@ -178,7 +178,7 @@ fn chips(spec: &str) -> Vec<Span<'static>> {
                 if n > 0 {
                     out.push(Span::styled("+", dim()));
                 }
-                out.extend(chip(key));
+                out.extend(chip(key, square));
             }
         }
     }
@@ -197,8 +197,8 @@ struct Column {
 }
 
 impl Column {
-    fn of(sections: &[Section], words: Option<u16>) -> Column {
-        let keys = sections.iter().flat_map(|(_, r)| r).map(|(k, _)| width(&chips(k))).max().unwrap_or(0);
+    fn of(sections: &[Section], words: Option<u16>, square: bool) -> Column {
+        let keys = sections.iter().flat_map(|(_, r)| r).map(|(k, _)| width(&chips(k, square))).max().unwrap_or(0);
         let full = sections.iter().flat_map(|(_, r)| r).map(|(_, d)| d.width() as u16).max().unwrap_or(0);
         let words = words.map_or(full, |w| w.min(full));
         let mut rows = Vec::new();
@@ -209,7 +209,7 @@ impl Column {
             rows.push(Line::from(format!(" {heading}")).style(Style::new().fg(green()).bold()));
             for (k, d) in keys_of {
                 let mut spans = vec![Span::raw("  ")];
-                let c = chips(k);
+                let c = chips(k, square);
                 let pad = keys.saturating_sub(width(&c)) + 2;
                 spans.extend(c);
                 spans.push(Span::raw(" ".repeat(pad as usize)));
@@ -236,13 +236,14 @@ pub(crate) fn draw(f: &mut Frame, app: &mut App) {
     // Two columns, split where they come out the most even.
     let height = |s: &[Section]| s.iter().map(|(_, r)| r.len() + 2).sum::<usize>();
     let split = (1..all.len()).min_by_key(|&s| height(&all[..s]).max(height(&all[s..]))).unwrap_or(1);
-    let (left, right) = (Column::of(&all[..split], None), Column::of(&all[split..], None));
+    let square = app.square_corners();
+    let (left, right) = (Column::of(&all[..split], None, square), Column::of(&all[split..], None, square));
     let cols = if left.width() + GAP + right.width() <= room {
         vec![left, right]
     } else {
-        let one = Column::of(&all, None);
+        let one = Column::of(&all, None, square);
         let words = room.saturating_sub(one.keys + 4);
-        vec![Column::of(&all, Some(words))]
+        vec![Column::of(&all, Some(words), square)]
     };
 
     let body: Vec<Line> = (0..cols.iter().map(|c| c.rows.len()).max().unwrap_or(0))

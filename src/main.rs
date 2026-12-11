@@ -142,10 +142,7 @@ fn main() {
     let (tray_tx, mut tray) = (tx.clone(), None::<tray::Tray>);
     // ratatui's setup (raw mode, the alternate screen, the panic hook), then
     // its terminal on the backend that draws wide emojis right.
-    // The palette file, before anything is drawn or asked of the terminal.
-    theme::init_palette();
     drop(ratatui::init());
-    theme::apply_terminal();
     // A crash puts the terminal's own colors back too.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -159,8 +156,9 @@ fn main() {
     let picker = ratatui_image::picker::Picker::from_query_stdio()
         .ok()
         .filter(|p| p.protocol_type() != ratatui_image::picker::ProtocolType::Halfblocks);
-    // The theme's greens, also asked of the terminal before the reader starts.
+    // Read the palette or query the terminal before the input reader starts.
     let mut theme = theme::Watch::start();
+    theme::apply_terminal();
     let mut app = app::App::new(tx.clone(), picker, owner);
     app.starting();
 
@@ -182,15 +180,9 @@ fn main() {
     // (so no resize comes): measured on resize, on focus and every second.
     let (mut cell, mut cell_at) = (cell_px(), Instant::now());
     while !app.quit {
-        // A video played inside the terminal: its frames are gone, and so
-        // are the pictures mpv took off with them, and the mouse it let go.
-        if std::mem::take(&mut app.repaint) {
-            use std::io::Write;
-            let _ = write!(std::io::stdout(), "\x1b_Ga=d,d=A,q=2\x1b\\");
-            app.protocols.clear();
-            let _ = term.clear();
-            let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture);
-            let _ = term.hide_cursor();
+        if !app.video.covers() && theme.poll() {
+            theme::apply_terminal();
+            app.repaint = true;
         }
         if !app.video.covers() && (std::mem::take(&mut app.recheck_cell) || cell_at.elapsed() >= Duration::from_secs(1)) {
             cell_at = Instant::now();
@@ -198,10 +190,20 @@ fn main() {
             if let Some((w, h)) = now.filter(|_| now != cell) {
                 cell = now;
                 app.set_font_size(w, h);
-                let _ = term.clear();
+                app.repaint = true;
             }
         }
-        theme.poll();
+        if std::mem::take(&mut app.repaint) {
+            use std::io::Write;
+            let _ = write!(std::io::stdout(), "\x1b_Ga=d,d=A,q=2\x1b\\");
+            app.protocols.clear();
+            // A fullscreen resize clears the view without querying the
+            // cursor, which would contend with the terminal input reader.
+            let _ = term.size().and_then(|size| term.resize(size.into()));
+            // Inline video may have released mouse capture and shown the cursor.
+            let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+            let _ = term.hide_cursor();
+        }
         app.publish();
         // Dropping it takes it off the bar.
         if (owner && app.settings.on(config::TRAY)) != tray.is_some() {

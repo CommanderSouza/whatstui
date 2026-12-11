@@ -135,7 +135,7 @@ Device logged out. Generating a new QR…	Aparelho desconectado. Gerando um QR n
 Document	Documento
 download	baixar
 Download and show in folder	Baixar e mostrar na pasta
-Download from GitHub	Baixe do GitHub
+Download from Disroot	Baixe do Disroot
 Download to the Downloads folder	Baixar para a pasta Downloads
 Download update (v{ver})	Baixar atualização (v{ver})
 downloading WhatsTUI {ver}…	baixando WhatsTUI {ver}…
@@ -348,6 +348,8 @@ Sunday	domingo
 Symbols	Símbolos
 syncing {p}%	sincronizando {p}%
 System tray	Bandeja do sistema
+Appearance	Aparência
+Square corners	Cantos retos
 tar didn't extract the package	tar não extraiu o pacote
 The bridge stopped. Log at {path}	O bridge parou. Log em {path}
 The original message isn't loaded	A mensagem original não está carregada

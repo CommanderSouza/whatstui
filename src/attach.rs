@@ -12,7 +12,7 @@ use image::DynamicImage;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 use ratatui_image::Image;
 use serde::{Deserialize, Serialize};
@@ -435,7 +435,7 @@ pub fn draw_strip(f: &mut Frame, app: &mut App, area: Rect) {
             }
             break;
         }
-        let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(crate::theme::card_edge())).style(field);
+        let block = Block::bordered().border_type(crate::account::border_type(app)).border_style(Style::new().fg(crate::theme::card_edge())).style(field);
         let inside = block.inner(card);
         f.render_widget(block, card);
         if picture.is_some() {
@@ -482,7 +482,7 @@ pub fn draw_menu(f: &mut Frame, app: &mut App) {
         return;
     };
     let x = btn.x.saturating_sub(1);
-    let rounded = app.picker.is_some();
+    let rounded = app.rounded_graphics();
     let bg = Style::new().bg(crate::theme::menu_bg());
     // The corner cells stay bare: the pictures round them.
     let edge = if rounded { Style::new() } else { bg };

@@ -1,4 +1,4 @@
-//! New versions from the GitHub releases, as in slick: looked for at
+//! New versions from the fork's releases, as in slick: looked for at
 //! start-up and every few hours, downloaded and then installed over this
 //! binary from the account menu (or the button by your name), unless
 //! something else (cargo, the system's package manager, nix) owns it; then it
@@ -14,8 +14,8 @@ use std::sync::mpsc::Sender;
 use std::sync::OnceLock;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST: &str = "https://api.github.com/repos/leonavas/whatstui/releases/latest";
-const REPO: &str = "https://github.com/leonavas/whatstui";
+const LATEST: &str = "https://git.disroot.org/api/v1/repos/souzaricardo/whatstui/releases/latest";
+const REPO: &str = "https://git.disroot.org/souzaricardo/whatstui";
 const NAME: &str = "whatstui";
 /// Between checks while whatstui is open.
 const EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
@@ -170,7 +170,7 @@ fn manager() -> Option<(&'static str, String)> {
             tr("installed by the system: update through the package manager"),
         ),
         Mode::Managed => (
-            tr!("Download from GitHub"),
+            tr!("Download from Disroot"),
             tr!("{dir} isn't writable: download the new version at {REPO}/releases", dir = dir, REPO = REPO),
         ),
     };

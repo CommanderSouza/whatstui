@@ -144,9 +144,9 @@ pub fn draw(f: &mut Frame, app: &mut App) -> bool {
         let w = hint_w((k, l));
         let r = Rect::new(x, bar.y, w, 1).intersection(area);
         let spans = vec![
-            Span::styled(CAP_L, Style::new().fg(crate::theme::key())),
+            crate::ui::cap(CAP_L, Style::new().fg(crate::theme::key()), app.square_corners()),
             Span::styled(k, Style::new().fg(crate::theme::text()).bg(crate::theme::key())),
-            Span::styled(CAP_R, Style::new().fg(crate::theme::key())),
+            crate::ui::cap(CAP_R, Style::new().fg(crate::theme::key()), app.square_corners()),
             Span::styled(format!(" {l}"), Style::new().fg(crate::theme::meta_in())),
         ];
         f.render_widget(Paragraph::new(Line::from(spans)), r);

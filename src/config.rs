@@ -66,15 +66,17 @@ pub const RECEIPTS: Opt = Opt { key: "read_receipts", label: "Read receipts", de
 pub const ENTER_SENDS: Opt = Opt { key: "enter_sends", label: "Enter sends the message", default: true, kind: Kind::Toggle };
 pub const TRAY: Opt = Opt { key: "tray", label: "Show the tray icon", default: true, kind: Kind::Toggle };
 pub const VIDEO_INLINE: Opt = Opt { key: "video_inline", label: "Play videos in the app", default: true, kind: Kind::Toggle };
+pub const SQUARE_CORNERS: Opt = Opt { key: "square_corners", label: "Square corners", default: true, kind: Kind::Toggle };
 /// The interface's language, kept as `language = pt-BR` (or `en`, `es`)
 /// rather than true/false; English when the config doesn't say.
 pub const LANGUAGE: Opt = Opt { key: crate::i18n::KEY, label: "Interface language", default: true, kind: Kind::Language };
-pub const AUTO_UPDATE: Opt = Opt { key: "auto_update", label: "Check for updates automatically", default: true, kind: Kind::Toggle };
+pub const AUTO_UPDATE: Opt = Opt { key: "auto_update", label: "Check for updates automatically", default: false, kind: Kind::Toggle };
 
 /// The settings dialog, top to bottom: a heading over each group's switches.
 /// A new setting is a const above and its place here.
 pub const SECTIONS: &[(&str, &[Opt])] = &[
     ("Language", &[LANGUAGE]),
+    ("Appearance", &[SQUARE_CORNERS]),
     ("Sidebar", &[PHOTOS]),
     ("Chats", &[RECEIPTS]),
     ("Messages", &[ENTER_SENDS, VIDEO_INLINE]),
@@ -85,7 +87,7 @@ pub const SECTIONS: &[(&str, &[Opt])] = &[
 /// Looking for new versions at start-up and every 6h (`update`); read fresh
 /// each time, so the settings switch counts without a restart.
 pub fn auto_update() -> bool {
-    value(AUTO_UPDATE.key).is_none_or(|v| v != "false")
+    value(AUTO_UPDATE.key).map_or(AUTO_UPDATE.default, |v| read(AUTO_UPDATE, &v))
 }
 
 /// The chat list's width as last dragged (`divider`), as slick keeps its own.

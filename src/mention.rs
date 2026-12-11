@@ -195,11 +195,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if w < 20 {
         return;
     }
+    let rounded = app.rounded_graphics();
     let p = &mut app.mention;
     p.sel = p.sel.min(n - 1);
     p.off = p.off.min(p.sel).max((p.sel + 1).saturating_sub(k)).min(n - k);
 
-    let rounded = app.picker.is_some();
     let bg = Style::new().bg(crate::theme::day_pill());
     let edge = if rounded { Style::new() } else { bg };
     let blank = Line::from(vec![Span::styled(" ", edge), Span::styled(" ".repeat(w - 2), bg), Span::styled(" ", edge)]);

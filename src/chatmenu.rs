@@ -481,7 +481,7 @@ pub(crate) fn separator(w: u16) -> Line<'static> {
 /// corners rounded where the terminal shows pictures.
 pub(crate) fn boxed(f: &mut Frame, app: &mut App, area: Rect, lines: Vec<Line<'static>>) {
     let w = area.width as usize;
-    let rounded = app.picker.is_some();
+    let rounded = app.rounded_graphics();
     let bg = Style::new().bg(crate::theme::menu_bg());
     // The corner cells stay bare: the pictures round them.
     let edge = if rounded { Style::new() } else { bg };

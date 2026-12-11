@@ -368,6 +368,8 @@ impl App {
 /// The panel: a rounded box over the conversation, its bottom left on the
 /// message box's; tabs, the search, then the grid.
 pub fn draw(f: &mut Frame, app: &mut App) {
+    let square = app.square_corners();
+    let rounded = app.rounded_graphics();
     let p = &mut app.emoji_panel;
     p.area = Rect::default();
     p.tabs.clear();
@@ -406,7 +408,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     top = top.min(max_top);
     let cur = if p.query.is_empty() { current_tab(&rows, top, max_top) } else { None };
 
-    let rounded = app.picker.is_some();
     let bg = Style::new().bg(crate::theme::day_pill());
     let edge = if rounded { Style::new() } else { bg };
     let blank = |edge: Style| Line::from(vec![Span::styled(" ", edge), Span::styled(" ".repeat(w as usize - 2), bg), Span::styled(" ", edge)]);
@@ -450,11 +451,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let text_w = text.width().min(room);
     lines.push(Line::from(vec![
         Span::styled("  ", bg),
-        Span::styled(CAP_L, Style::new().fg(crate::theme::field()).bg(crate::theme::day_pill())),
+        crate::ui::cap(CAP_L, Style::new().fg(crate::theme::field()).bg(crate::theme::day_pill()), square),
         Span::styled(format!(" {SEARCH}  "), Style::new().fg(crate::theme::meta_in()).bg(crate::theme::field())),
         Span::styled(text, style),
         Span::styled(" ".repeat(room - text_w + 1), field),
-        Span::styled(CAP_R, Style::new().fg(crate::theme::field()).bg(crate::theme::day_pill())),
+        crate::ui::cap(CAP_R, Style::new().fg(crate::theme::field()).bg(crate::theme::day_pill()), square),
         Span::styled("  ", bg),
     ]));
     let caret = Position::new(area.x + 7 + if p.query.is_empty() { 0 } else { text_w as u16 }, area.y + 4);
@@ -477,7 +478,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let pad = " ".repeat(2usize.saturating_sub(e.width()));
             if i == p.sel {
                 let cap = Style::new().fg(crate::theme::hover()).bg(crate::theme::day_pill());
-                spans.extend([Span::styled(CAP_L, cap), Span::styled(*e, Style::new().bg(crate::theme::hover())), Span::styled(pad, Style::new().bg(crate::theme::hover())), Span::styled(CAP_R, cap)]);
+                spans.extend([crate::ui::cap(CAP_L, cap, square), Span::styled(*e, Style::new().bg(crate::theme::hover())), Span::styled(pad, Style::new().bg(crate::theme::hover())), crate::ui::cap(CAP_R, cap, square)]);
             } else {
                 spans.extend([Span::styled(" ", bg), Span::styled(*e, bg), Span::styled(pad, bg), Span::styled(" ", bg)]);
             }
