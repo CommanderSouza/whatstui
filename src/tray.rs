@@ -1,5 +1,5 @@
 //! The system tray icon (StatusNotifierItem over D-Bus): a dot while chats
-//! wait, a click focuses the window, the menu opens or quits. Without a
+//! wait, a click toggles the desktop window, the menu opens or quits. Without a
 //! session bus or a tray host it quietly does nothing.
 
 use crate::ipc::Cmd;
@@ -91,7 +91,11 @@ impl ksni::Tray for Item {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        focus();
+        if crate::desktop::managed() {
+            crate::desktop::toggle_window();
+        } else {
+            focus();
+        }
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {

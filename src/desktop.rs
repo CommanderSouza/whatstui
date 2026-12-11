@@ -73,7 +73,7 @@ pub fn attach() -> io::Result<i32> {
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            focus_window();
+            window_action("window-focus");
             return Ok(0);
         }
         Err(TryLockError::Error(e)) => return Err(e),
@@ -102,13 +102,21 @@ pub fn attach() -> io::Result<i32> {
 
 pub fn focus() {
     std::thread::spawn(|| {
-        if !focus_window() && managed() && attached_terminal().is_none() {
+        if !window_action("window-focus") && managed() && attached_terminal().is_none() {
             let _ = launch_window();
         }
     });
 }
 
-fn focus_window() -> bool {
+pub fn toggle_window() {
+    if attached_terminal().is_some() {
+        window_action("window-close");
+    } else {
+        focus();
+    }
+}
+
+fn window_action(action: &str) -> bool {
     if std::env::var_os("UMBRIEL_SOCKET").is_none() {
         return false;
     }
@@ -116,8 +124,8 @@ fn focus_window() -> bool {
     let Ok(windows) = serde_json::from_slice::<Vec<serde_json::Value>>(&output.stdout) else { return false };
     let Some(id) = windows.iter()
         .find(|window| window["app_id"] == APP_ID)
-        .and_then(|window| window["id"].as_u64()) else { return false };
-    Command::new("umbriel").args(["msg", "window-focus", &id.to_string()])
+        .and_then(|window| window["id"].as_str()) else { return false };
+    Command::new("umbriel").args(["msg", action, id])
         .output().is_ok_and(|output| output.status.success())
 }
 
