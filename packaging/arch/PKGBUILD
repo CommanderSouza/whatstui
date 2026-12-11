@@ -1,6 +1,6 @@
 pkgname=whatstui-noctalia
 pkgver=0.7.1
-pkgrel=1
+pkgrel=2
 pkgdesc='WhatsApp terminal client with live Noctalia colors'
 arch=('x86_64')
 url='https://git.disroot.org/souzaricardo/whatstui'
@@ -34,6 +34,6 @@ package() {
   cd "$startdir/../.."
   install -Dm755 "$srcdir/target/release/whatstui" "$pkgdir/usr/bin/whatstui"
   install -Dm644 "assets/$_app_id.desktop" "$pkgdir/usr/share/applications/$_app_id.desktop"
-  install -Dm644 assets/whatstui.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_app_id.svg"
+  install -Dm644 assets/logo-proposals/d1-transparent.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_app_id.svg"
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE COPYING NOTICE
 }
