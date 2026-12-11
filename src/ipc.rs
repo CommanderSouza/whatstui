@@ -79,7 +79,7 @@ pub struct Server {
     listener: UnixListener,
 }
 
-fn make_dir() -> std::io::Result<PathBuf> {
+pub(crate) fn make_dir() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
     let dir = dir();
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;

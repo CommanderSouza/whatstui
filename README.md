@@ -53,6 +53,7 @@ mkdir -p dist
 PKGDEST="$PWD/dist" mise exec -- makepkg -D packaging/arch -Cfd
 ```
 
+Install the `dtach` dependency from the AUR first (`paru -S dtach`).
 Install the `whatstui-noctalia` package from `dist/` with `sudo pacman -U`.
 Then open **WhatsTUI** from the launcher (Kitty) or run `whatstui` in your terminal.
 
@@ -211,11 +212,19 @@ the front) and tells other programs what is unread: a snapshot in
 commands such as `whatstui open <chat>` and `whatstui pause 1h`. See
 [docs/events.md](docs/events.md).
 
-It shows a tray icon (StatusNotifierItem) with a dot while chats wait. The
-settings (your name › Configurações) turn it off, and with it the sidebar's
-photos, read receipts, whether Enter sends and the update check; they're kept
-as `key = value` lines in `~/.config/whatstui/config` (`tray`,
-`sidebar_avatars`, `read_receipts`, `enter_sends`, `auto_update`).
+### Tray and notifications
+
+Open **WhatsTUI** from the desktop launcher or run `whatstui desktop`. Closing
+its Kitty window keeps the session connected while the tray icon is enabled.
+The icon marks unread chats; click it to reopen the same session. Choose
+**Quit** from the tray menu, press `q` from the chat list, or run `whatstui quit`
+to disconnect and exit. Running `whatstui` directly in your terminal keeps
+the usual foreground behavior.
+
+The desktop launcher also sends desktop notifications for incoming messages.
+Muted chats, paused notifications, and messages already visible in the focused
+chat are skipped. Turn desktop notifications off under **Alt+S → Settings →
+System tray**, or set `desktop_notifications = false` in `~/.config/whatstui/config`.
 
 ## Appearance
 
@@ -299,3 +308,4 @@ Thanks to these open source projects:
 
 - [WhatsTUI](https://github.com/leonavas/whatstui) (Apache-2.0): the fork base, including the TUI, shortcuts, mouse controls, WhatsApp bridge, and artwork.
 - [Noctalia](https://github.com/noctalia-dev/noctalia) (MIT): the live Luciole palette.
+- [dtach](https://github.com/crigler/dtach) (GPL-2.0-or-later): keeps the terminal session alive when its window closes.

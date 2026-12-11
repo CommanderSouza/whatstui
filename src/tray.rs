@@ -115,8 +115,12 @@ pub fn window_class() -> String {
     std::env::var("WHATSTUI_WINDOW_CLASS").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| "org.omarchy.whatstui".into())
 }
 
-/// Brings the terminal running whatstui to the front. Hyprland only.
+/// Reveals the desktop session, or focuses the upstream Hyprland launcher.
 pub fn focus() {
+    if window_class() == crate::desktop::APP_ID || crate::desktop::managed() {
+        crate::desktop::focus();
+        return;
+    }
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
         return;
     }

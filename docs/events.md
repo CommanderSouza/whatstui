@@ -19,17 +19,22 @@ That one publishes nothing and takes no commands, and since WhatsApp lets a
 linked device hold one connection at a time, it takes the connection over from
 the first one.
 
-whatstui sends no desktop notifications itself: that is left to the bar
-plugin and to hooks, which get everything they need in `message.new`. It does
-show a tray icon (StatusNotifierItem), white, with a green dot while chats
-that ping wait (`attention`), plain during a pause; a click brings the window
-up. A bar widget that shows its own icon can turn it off with `tray = false`
-in `~/.config/whatstui/config`.
+The desktop launcher sends desktop notifications using the same `notify` flag
+published in `message.new`. If a bar plugin or hook already sends its own
+notifications, disable the built-in ones with `desktop_notifications = false`
+in `~/.config/whatstui/config`. Direct terminal launches leave delivery to the
+plugin and hooks. The tray icon (StatusNotifierItem) shows a green dot while
+chats that ping wait (`attention`), plain during a pause. Set `tray = false`
+to turn the icon off.
 
 ## The window
 
-Launchers open whatstui in a terminal whose window class is
-`org.omarchy.whatstui`:
+The Noctalia launcher runs `whatstui desktop` and uses a Kitty window with
+app ID `local.whatstui.Chat`. Closing that window detaches it while the tray
+is enabled. The tray icon, `whatstui focus`, and a focusing `whatstui open`
+command can attach a new window to the same session.
+
+The upstream launchers use window class `org.omarchy.whatstui`:
 
 ```sh
 omarchy-launch-tui --app-id=org.omarchy.whatstui whatstui
@@ -37,8 +42,8 @@ omarchy-launch-tui --app-id=org.omarchy.whatstui whatstui
 xdg-terminal-exec --app-id=org.omarchy.whatstui -e whatstui
 ```
 
-`whatstui focus` and `whatstui open` bring the window with that class
-to the front (Hyprland). Set `WHATSTUI_WINDOW_CLASS` to use another class.
+On Hyprland, `whatstui focus` and `whatstui open` also bring a window with
+that class to the front. Set `WHATSTUI_WINDOW_CLASS` to use another class.
 
 ## Snapshot
 

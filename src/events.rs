@@ -90,6 +90,7 @@ pub fn save_pause(until: Option<i64>) -> std::io::Result<()> {
 enum Job {
     Event(String, String),
     State(String),
+    Notification(String, String),
 }
 
 fn worker() -> &'static Sender<Job> {
@@ -101,6 +102,7 @@ fn worker() -> &'static Sender<Job> {
                 match job {
                     Job::Event(name, line) => deliver(&name, &line),
                     Job::State(text) => write_state(&text),
+                    Job::Notification(title, body) => crate::desktop::notify(&title, &body),
                 }
             }
         });
@@ -247,7 +249,13 @@ impl App {
         let muted = conv["muted"] == true;
         let seen = self.focused && self.open.as_deref() == Some(m.chat.as_str());
         let notify = !muted && !self.paused() && !seen;
-        emit("message.new", json!({ "conversation": conv, "message": message_json(m), "muted": muted, "notify": notify }));
+        let message = message_json(m);
+        if notify && crate::desktop::managed() && self.settings.on(crate::config::DESKTOP_NOTIFICATIONS) {
+            let title = conv["name"].as_str().unwrap_or("WhatsTUI").to_owned();
+            let body = escape(message["text"].as_str().unwrap_or_default());
+            let _ = worker().send(Job::Notification(title, body));
+        }
+        emit("message.new", json!({ "conversation": conv, "message": message, "muted": muted, "notify": notify }));
     }
 
     pub(crate) fn on_unread(&mut self, chat: String, msgs: Vec<Msg>) {

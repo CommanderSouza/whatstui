@@ -23,6 +23,7 @@ pub fn usage() -> &'static str {
     "\
 usage:
   whatstui                  open whatstui, or bring the open one to the front
+  whatstui desktop          open the desktop window; closing it keeps the tray running
   whatstui --new-instance   open another one alongside the running one
   whatstui --version        show the version
   whatstui update           install the latest release over this one
@@ -43,6 +44,13 @@ talking to the running whatstui (see docs/events.md):
 pub fn run(args: &[String]) -> Option<Next> {
     let rest = &args[1.min(args.len())..];
     Some(match args.first()?.as_str() {
+        "desktop" => Next::Exit(match crate::desktop::open() {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("whatstui: couldn't open the desktop window: {e}");
+                1
+            }
+        }),
         "open" => open(rest),
         "focus" => focus(),
         "quit" => Next::Exit(if ipc::running() { send(json!({ "cmd": "quit" })) } else { 0 }),

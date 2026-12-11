@@ -1,11 +1,11 @@
 pkgname=whatstui-noctalia
 pkgver=0.7.1
-pkgrel=2
+pkgrel=3
 pkgdesc='WhatsApp terminal client with live Noctalia colors'
 arch=('x86_64')
 url='https://git.disroot.org/souzaricardo/whatstui'
 license=('GPL-3.0-or-later')
-depends=('glibc' 'libgcc' 'kitty' 'hicolor-icon-theme')
+depends=('glibc' 'libgcc' 'kitty' 'hicolor-icon-theme' 'dtach' 'libnotify')
 makedepends=('go' 'rust')
 checkdepends=('desktop-file-utils')
 optdepends=('mpv: audio and video playback'

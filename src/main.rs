@@ -17,6 +17,7 @@ mod bridge;
 mod chatmenu;
 mod cli;
 mod config;
+mod desktop;
 mod divider;
 mod drafts;
 mod emoji;
@@ -48,6 +49,7 @@ use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture,
     KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
+use crossterm::terminal::EnterAlternateScreen;
 use std::io::IsTerminal;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -79,11 +81,29 @@ fn cell_px() -> Option<(u16, u16)> {
     (s.columns > 0 && s.rows > 0 && s.width > 0 && s.height > 0).then(|| (s.width / s.columns, s.height / s.rows))
 }
 
+fn enable_terminal_input() {
+    // Kitty's keyboard protocol distinguishes Ctrl+I from Tab and Shift+Enter from Enter.
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        EnableMouseCapture,
+        EnableBracketedPaste,
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES),
+        EnableFocusChange
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("-V" | "--version") => return println!("whatstui {}", env!("CARGO_PKG_VERSION")),
         Some("-h" | "--help") => return print!("{}", cli::usage()),
+        Some("--desktop-terminal") => match desktop::attach() {
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("whatstui: couldn't attach the desktop window: {e}");
+                std::process::exit(1);
+            }
+        },
         Some("--new-instance") | None => {}
         Some(a) if a.starts_with('-') => {
             eprint!("whatstui: unknown option {a}\n{}", cli::usage());
@@ -116,8 +136,7 @@ fn main() {
                 eprintln!("whatstui is already running, but didn't answer: {e}");
                 std::process::exit(1);
             }
-            // Only Hyprland lets us bring the other window up; elsewhere, say where it is.
-            if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+            if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() && std::env::var_os("UMBRIEL_SOCKET").is_none() {
                 eprintln!("whatstui is already open in another window");
             }
             return;
@@ -162,12 +181,7 @@ fn main() {
     let mut app = app::App::new(tx.clone(), picker, owner);
     app.starting();
 
-    let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
-    // So Ctrl+I (italic) comes apart from Tab, and Shift+Enter from Enter,
-    // where the terminal speaks kitty's protocol, as in slick.
-    let _ = crossterm::execute!(std::io::stdout(), PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
-    // Whether the window has the keyboard: the open chat only counts as read then.
-    let _ = crossterm::execute!(std::io::stdout(), EnableFocusChange);
+    enable_terminal_input();
     std::thread::spawn(move || {
         while let Ok(e) = event::read() {
             if tx.send(Ev::Term(e)).is_err() {
@@ -179,12 +193,33 @@ fn main() {
     // Zooming the terminal changes the cell's pixels, not always the columns
     // (so no resize comes): measured on resize, on focus and every second.
     let (mut cell, mut cell_at) = (cell_px(), Instant::now());
+    let desktop_session = desktop::managed();
+    let mut attachment = desktop::attached_terminal().filter(|_| desktop_session);
     while !app.quit {
-        if !app.video.covers() && theme.poll() {
+        if desktop_session {
+            let current = desktop::attached_terminal();
+            if current != attachment {
+                attachment = current;
+                app.set_focused(false);
+                app.video.stop();
+                if current.is_some() {
+                    let _ = crossterm::execute!(std::io::stdout(), EnterAlternateScreen);
+                    enable_terminal_input();
+                    theme::apply_terminal();
+                    app.recheck_cell = true;
+                    app.repaint = true;
+                }
+            }
+            if attachment.is_none() && !app.settings.on(config::TRAY) {
+                break;
+            }
+        }
+        let visible = !desktop_session || attachment.is_some();
+        if !app.video.covers() && theme.poll() && visible {
             theme::apply_terminal();
             app.repaint = true;
         }
-        if !app.video.covers() && (std::mem::take(&mut app.recheck_cell) || cell_at.elapsed() >= Duration::from_secs(1)) {
+        if visible && !app.video.covers() && (std::mem::take(&mut app.recheck_cell) || cell_at.elapsed() >= Duration::from_secs(1)) {
             cell_at = Instant::now();
             let now = cell_px();
             if let Some((w, h)) = now.filter(|_| now != cell) {
@@ -193,7 +228,7 @@ fn main() {
                 app.repaint = true;
             }
         }
-        if std::mem::take(&mut app.repaint) {
+        if visible && !app.video.covers() && std::mem::take(&mut app.repaint) {
             use std::io::Write;
             let _ = write!(std::io::stdout(), "\x1b_Ga=d,d=A,q=2\x1b\\");
             app.protocols.clear();
@@ -215,16 +250,21 @@ fn main() {
         }
         // mpv has the screen while a video plays inside it; one about to
         // starts once the viewer under it is on screen.
-        if !app.video.covers() {
+        if visible && !app.video.covers() {
             let _ = term.draw(|f| ui::draw(f, &mut app));
             app.after_draw();
         }
         match rx.recv_timeout(Duration::from_millis(200)) {
             // A history sync arrives in bursts: take all of it before drawing again.
             Ok(ev) => {
-                app.on(ev);
-                while let Ok(ev) = rx.try_recv() {
-                    app.on(ev);
+                let receiving_input = !desktop_session || desktop::attached_terminal().is_some();
+                if !receiving_input {
+                    app.set_focused(false);
+                }
+                for ev in std::iter::once(ev).chain(rx.try_iter()) {
+                    if receiving_input || !matches!(ev, Ev::Term(_)) {
+                        app.on(ev);
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
