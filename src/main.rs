@@ -92,6 +92,81 @@ fn enable_terminal_input() {
     );
 }
 
+struct TerminalView {
+    term: ratatui::Terminal<backend::Wide>,
+    theme: theme::Watch,
+    cell: Option<(u16, u16)>,
+    cell_at: Instant,
+}
+
+impl TerminalView {
+    /// Probe the real terminal on the first attachment, before reading events.
+    fn start(app: &mut app::App, tx: mpsc::Sender<Ev>) -> Self {
+        drop(ratatui::init());
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            theme::restore_terminal();
+            hook(info)
+        }));
+        let term = ratatui::Terminal::new(backend::Wide(ratatui::backend::CrosstermBackend::new(std::io::stdout())))
+            .expect("failed to initialize terminal");
+        app.picker = ratatui_image::picker::Picker::from_query_stdio()
+            .ok()
+            .filter(|p| p.protocol_type() != ratatui_image::picker::ProtocolType::Halfblocks);
+        let theme = theme::Watch::start();
+        theme::apply_terminal();
+        enable_terminal_input();
+        std::thread::spawn(move || {
+            while let Ok(e) = event::read() {
+                if tx.send(Ev::Term(e)).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { term, theme, cell: cell_px(), cell_at: Instant::now() }
+    }
+
+    fn reattach(&mut self, app: &mut app::App) {
+        let _ = crossterm::execute!(std::io::stdout(), EnterAlternateScreen);
+        enable_terminal_input();
+        theme::apply_terminal();
+        app.recheck_cell = true;
+        app.repaint = true;
+    }
+
+    fn draw(&mut self, app: &mut app::App) {
+        // mpv has the screen while an inline video plays.
+        if app.video.covers() {
+            return;
+        }
+        if self.theme.poll() {
+            theme::apply_terminal();
+            app.repaint = true;
+        }
+        // A zoom can change the cell pixels without changing rows or columns.
+        if std::mem::take(&mut app.recheck_cell) || self.cell_at.elapsed() >= Duration::from_secs(1) {
+            self.cell_at = Instant::now();
+            let now = cell_px();
+            if let Some((w, h)) = now.filter(|_| now != self.cell) {
+                self.cell = now;
+                app.set_font_size(w, h);
+                app.repaint = true;
+            }
+        }
+        if std::mem::take(&mut app.repaint) {
+            use std::io::Write;
+            let _ = write!(std::io::stdout(), "\x1b_Ga=d,d=A,q=2\x1b\\");
+            app.protocols.clear();
+            // Clear without querying the cursor while the input thread is reading.
+            let _ = self.term.size().and_then(|size| self.term.resize(size.into()));
+            let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+            let _ = self.term.hide_cursor();
+        }
+        let _ = self.term.draw(|frame| ui::draw(frame, app));
+        app.after_draw();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -159,42 +234,12 @@ fn main() {
     }
     // Only in the first one; the settings turn it on and off as it runs.
     let (tray_tx, mut tray) = (tx.clone(), None::<tray::Tray>);
-    // ratatui's setup (raw mode, the alternate screen, the panic hook), then
-    // its terminal on the backend that draws wide emojis right.
-    drop(ratatui::init());
-    // A crash puts the terminal's own colors back too.
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        theme::restore_terminal();
-        hook(info)
-    }));
-    let mut term = ratatui::Terminal::new(backend::Wide(ratatui::backend::CrosstermBackend::new(std::io::stdout())))
-        .expect("failed to initialize terminal");
-    // Asks the terminal what graphics it speaks, before anything else reads
-    // input. Half blocks make a smudge of a photo: those go without.
-    let picker = ratatui_image::picker::Picker::from_query_stdio()
-        .ok()
-        .filter(|p| p.protocol_type() != ratatui_image::picker::ProtocolType::Halfblocks);
-    // Read the palette or query the terminal before the input reader starts.
-    let mut theme = theme::Watch::start();
-    theme::apply_terminal();
-    let mut app = app::App::new(tx.clone(), picker, owner);
+    let mut app = app::App::new(tx.clone(), None, owner);
     app.starting();
 
-    enable_terminal_input();
-    std::thread::spawn(move || {
-        while let Ok(e) = event::read() {
-            if tx.send(Ev::Term(e)).is_err() {
-                break;
-            }
-        }
-    });
-
-    // Zooming the terminal changes the cell's pixels, not always the columns
-    // (so no resize comes): measured on resize, on focus and every second.
-    let (mut cell, mut cell_at) = (cell_px(), Instant::now());
     let desktop_session = desktop::managed();
-    let mut attachment = desktop::attached_terminal().filter(|_| desktop_session);
+    let mut attachment = None;
+    let mut view: Option<TerminalView> = None;
     while !app.quit {
         if desktop_session {
             let current = desktop::attached_terminal();
@@ -203,11 +248,9 @@ fn main() {
                 app.set_focused(false);
                 app.video.stop();
                 if current.is_some() {
-                    let _ = crossterm::execute!(std::io::stdout(), EnterAlternateScreen);
-                    enable_terminal_input();
-                    theme::apply_terminal();
-                    app.recheck_cell = true;
-                    app.repaint = true;
+                    if let Some(view) = &mut view {
+                        view.reattach(&mut app);
+                    }
                 }
             }
             if attachment.is_none() && !app.settings.on(config::TRAY) {
@@ -215,30 +258,6 @@ fn main() {
             }
         }
         let visible = !desktop_session || attachment.is_some();
-        if !app.video.covers() && theme.poll() && visible {
-            theme::apply_terminal();
-            app.repaint = true;
-        }
-        if visible && !app.video.covers() && (std::mem::take(&mut app.recheck_cell) || cell_at.elapsed() >= Duration::from_secs(1)) {
-            cell_at = Instant::now();
-            let now = cell_px();
-            if let Some((w, h)) = now.filter(|_| now != cell) {
-                cell = now;
-                app.set_font_size(w, h);
-                app.repaint = true;
-            }
-        }
-        if visible && !app.video.covers() && std::mem::take(&mut app.repaint) {
-            use std::io::Write;
-            let _ = write!(std::io::stdout(), "\x1b_Ga=d,d=A,q=2\x1b\\");
-            app.protocols.clear();
-            // A fullscreen resize clears the view without querying the
-            // cursor, which would contend with the terminal input reader.
-            let _ = term.size().and_then(|size| term.resize(size.into()));
-            // Inline video may have released mouse capture and shown the cursor.
-            let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture);
-            let _ = term.hide_cursor();
-        }
         app.publish();
         // Dropping it takes it off the bar.
         if (owner && app.settings.on(config::TRAY)) != tray.is_some() {
@@ -248,11 +267,9 @@ fn main() {
             // A pause dims it, like the widget.
             t.set(if app.paused() { 0 } else { app.attention() });
         }
-        // mpv has the screen while a video plays inside it; one about to
-        // starts once the viewer under it is on screen.
-        if visible && !app.video.covers() {
-            let _ = term.draw(|f| ui::draw(f, &mut app));
-            app.after_draw();
+        if visible {
+            let view = view.get_or_insert_with(|| TerminalView::start(&mut app, tx.clone()));
+            view.draw(&mut app);
         }
         match rx.recv_timeout(Duration::from_millis(200)) {
             // A history sync arrives in bursts: take all of it before drawing again.
@@ -274,17 +291,19 @@ fn main() {
     }
 
     app.video.shutdown();
-    let _ = crossterm::execute!(std::io::stdout(), PopKeyboardEnhancementFlags, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
     app.save_drafts();
-    theme::restore_terminal();
-    ratatui::restore();
+    if view.is_some() {
+        let _ = crossterm::execute!(std::io::stdout(), PopKeyboardEnhancementFlags, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
+        theme::restore_terminal();
+        ratatui::restore();
+    }
     app.unpublish();
     // Into the installed update: dropping the app stops the bridge; the lock
     // and the socket close with this process image (close-on-exec) and the
     // new one claims them again, in this same terminal.
     if app.account.restart {
         drop(app);
-        drop(term);
+        drop(view);
         let e = update::restart();
         eprintln!("{}", tr!("whatstui: couldn't restart: {e}", e = e));
     }

@@ -30,7 +30,8 @@ to turn the icon off.
 ## The window
 
 The Noctalia launcher runs `whatstui desktop` and uses a Kitty window with
-app ID `local.whatstui.Chat`. Closing that window detaches it while the tray
+app ID `local.whatstui.Chat`. `whatstui desktop --background` starts a
+session in the tray without a window. Closing the window detaches it while the tray
 is enabled. A tray click closes or reopens the window. `whatstui focus` and
 a focusing `whatstui open` command show the window without toggling it.
 

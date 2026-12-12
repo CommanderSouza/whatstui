@@ -3,7 +3,8 @@
 
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -34,11 +35,44 @@ pub fn attached_terminal() -> Option<u32> {
 }
 
 /// Launcher entry point. There is only one WhatsTUI session.
-pub fn open() -> io::Result<()> {
+pub fn open(background: bool) -> io::Result<()> {
     if crate::ipc::running() {
-        crate::ipc::send(&serde_json::json!({ "cmd": "focus" }))?;
+        if !background {
+            crate::ipc::send(&serde_json::json!({ "cmd": "focus" }))?;
+        }
+    } else if background {
+        start_hidden()?;
     } else {
         launch_window()?;
+    }
+    Ok(())
+}
+
+fn start_hidden() -> io::Result<()> {
+    let Some(_lock) = lock_terminal()? else { return Ok(()) };
+    let path = socket();
+    if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
+        match UnixStream::connect(&path) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => fs::remove_file(&path)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let status = Command::new("dtach")
+        .env(SESSION, "1")
+        .env("WHATSTUI_WINDOW_CLASS", APP_ID)
+        .env("TERM", "xterm-kitty")
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env_remove("TERM_PROGRAM")
+        .arg("-n")
+        .arg(path)
+        .args(["-E", "-z", "-r", "winch"])
+        .arg(std::env::current_exe()?)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!("dtach exited with {status}")));
     }
     Ok(())
 }
@@ -68,16 +102,10 @@ pub fn attach() -> io::Result<i32> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(io::Error::other("the desktop client needs a terminal"));
     }
-    crate::ipc::make_dir()?;
-    let mut lock = File::options().create(true).truncate(false).write(true).open(window_lock())?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            window_action("window-focus");
-            return Ok(0);
-        }
-        Err(TryLockError::Error(e)) => return Err(e),
-    }
+    let Some(mut lock) = lock_terminal()? else {
+        window_action("window-focus");
+        return Ok(0);
+    };
     lock.set_len(0)?;
     writeln!(lock, "{}", std::process::id())?;
 
@@ -97,6 +125,16 @@ pub fn attach() -> io::Result<i32> {
             Err(Command::new(exe).exec())
         }
         Err(e) => Err(e),
+    }
+}
+
+fn lock_terminal() -> io::Result<Option<File>> {
+    crate::ipc::make_dir()?;
+    let lock = File::options().create(true).truncate(false).write(true).open(window_lock())?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
     }
 }
 

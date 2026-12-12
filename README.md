@@ -214,8 +214,9 @@ commands such as `whatstui open <chat>` and `whatstui pause 1h`. See
 
 ### Tray and notifications
 
-Open **WhatsTUI** from the desktop launcher or run `whatstui desktop`. Closing
-its Kitty window keeps the session connected while the tray icon is enabled.
+Open **WhatsTUI** from the desktop launcher or run `whatstui desktop`. Use
+`whatstui desktop --background` to start in the tray without opening a window.
+Closing its Kitty window keeps the session connected while the tray icon is enabled.
 The icon marks unread chats; click it to close or reopen the window. Choose
 **Quit** from the tray menu, press `q` from the chat list, or run `whatstui quit`
 to disconnect and exit. Running `whatstui` directly in your terminal keeps
