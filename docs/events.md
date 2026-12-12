@@ -23,9 +23,9 @@ The desktop launcher sends desktop notifications using the same `notify` flag
 published in `message.new`. If a bar plugin or hook already sends its own
 notifications, disable the built-in ones with `desktop_notifications = false`
 in `~/.config/whatstui/config`. Direct terminal launches leave delivery to the
-plugin and hooks. The tray icon (StatusNotifierItem) shows a green dot while
-chats that ping wait (`attention`), plain during a pause. Set `tray = false`
-to turn the icon off.
+plugin and hooks. The tray icon (StatusNotifierItem) has a green bubble and a
+white handset, with a separate green dot for chats that ping (`attention`).
+The dot is hidden during a pause. Set `tray = false` to turn the icon off.
 
 ## The window
 
