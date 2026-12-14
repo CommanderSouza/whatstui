@@ -239,6 +239,9 @@ fn main() {
 
     let desktop_session = desktop::managed();
     let mut attachment = None;
+    // dtach marks the socket attached only after the client connects, so
+    // the first loop turns can see no window yet; quit only after one left.
+    let mut was_attached = false;
     let mut view: Option<TerminalView> = None;
     while !app.quit {
         if desktop_session {
@@ -253,7 +256,8 @@ fn main() {
                     }
                 }
             }
-            if attachment.is_none() && !app.settings.on(config::TRAY) {
+            was_attached |= attachment.is_some();
+            if was_attached && attachment.is_none() && !app.settings.on(config::TRAY) {
                 break;
             }
         }

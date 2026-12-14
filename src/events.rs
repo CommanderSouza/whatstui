@@ -251,7 +251,7 @@ impl App {
         let notify = !muted && !self.paused() && !seen;
         let message = message_json(m);
         if notify && crate::desktop::managed() && self.settings.on(crate::config::DESKTOP_NOTIFICATIONS) {
-            let title = conv["name"].as_str().unwrap_or("WhatsTUI").to_owned();
+            let title = escape(conv["name"].as_str().unwrap_or("WhatsTUI"));
             let body = escape(message["text"].as_str().unwrap_or_default());
             let _ = worker().send(Job::Notification(title, body));
         }

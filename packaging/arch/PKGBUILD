@@ -1,6 +1,6 @@
 pkgname=whatstui-noctalia
-pkgver=0.7.1
-pkgrel=7
+pkgver=0.7.2
+pkgrel=1
 pkgdesc='WhatsApp terminal client with live Noctalia colors'
 arch=('x86_64')
 url='https://git.disroot.org/souzaricardo/whatstui'
@@ -11,7 +11,8 @@ checkdepends=('desktop-file-utils')
 optdepends=('mpv: audio and video playback'
             'ffmpeg: video previews'
             'wl-clipboard: paste media and copy messages on Wayland'
-            'zenity: file and photo picker')
+            'zenity: file and photo picker'
+            'umbriel: focus and toggle the window from the tray')
 provides=('whatstui')
 conflicts=('whatstui')
 # Rust enables its own LTO; GCC LTO objects from ring can't be linked into it.
@@ -19,6 +20,9 @@ options=('!lto')
 _app_id=local.whatstui.Chat
 
 build() {
+  # Portable x86_64 code: the package is published to the Disroot repository.
+  export RUSTFLAGS="${RUSTFLAGS//-C target-cpu=native/-C target-cpu=x86-64}"
+  export GOAMD64=v1
   cd "$startdir/../.."
   CARGO_TARGET_DIR="$srcdir/target" CFLAGS="${CFLAGS//-march=native/-march=x86-64}" \
     cargo build --release --locked

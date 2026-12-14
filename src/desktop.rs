@@ -31,7 +31,19 @@ pub fn attached_terminal() -> Option<u32> {
     if mode & 0o100 == 0 {
         return None;
     }
-    fs::read_to_string(window_lock()).ok()?.trim().parse().ok()
+    let pid: u32 = fs::read_to_string(window_lock()).ok()?.trim().parse().ok()?;
+    // A window that crashed leaves its pid behind; only a live process counts.
+    std::path::Path::new(&format!("/proc/{pid}")).exists().then_some(pid)
+}
+
+/// The installed binary. After a package upgrade the running session's
+/// /proc/self/exe reads "<path> (deleted)"; the new binary is at the same path.
+fn current_exe() -> io::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(path) => path.into(),
+        None => exe,
+    })
 }
 
 /// Launcher entry point. There is only one WhatsTUI session.
@@ -69,7 +81,7 @@ fn start_hidden() -> io::Result<()> {
         .arg("-n")
         .arg(path)
         .args(["-E", "-z", "-r", "winch"])
-        .arg(std::env::current_exe()?)
+        .arg(current_exe()?)
         .status()?;
     if !status.success() {
         return Err(io::Error::other(format!("dtach exited with {status}")));
@@ -85,7 +97,7 @@ fn launch_window() -> io::Result<()> {
         .env_remove("TERM_PROGRAM_VERSION")
         .env("WHATSTUI_WINDOW_CLASS", APP_ID)
         .args(["--app-id", APP_ID, "--title", "WhatsTUI", "--session", "none", "--"])
-        .arg(std::env::current_exe()?)
+        .arg(current_exe()?)
         .arg("--desktop-terminal")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -109,7 +121,7 @@ pub fn attach() -> io::Result<i32> {
     lock.set_len(0)?;
     writeln!(lock, "{}", std::process::id())?;
 
-    let exe = std::env::current_exe()?;
+    let exe = current_exe()?;
     match Command::new("dtach")
         .env(SESSION, "1")
         .arg("-A")
@@ -173,5 +185,7 @@ pub fn notify(title: &str, body: &str) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .spawn()
+        // Reap it off the event worker so a slow notification daemon never blocks it.
+        .map(|mut child| std::thread::spawn(move || child.wait()));
 }
