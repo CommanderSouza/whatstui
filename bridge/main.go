@@ -187,7 +187,6 @@ var (
 	officialOnly = tr("Only WhatsApp can send messages")
 	adminsOnly   = tr("Only admins can send messages")
 	notMember    = tr("You can't send messages to this group because you're no longer a participant")
-	cantSend     = tr("You can't send messages to this chat")
 )
 
 const schema = `
@@ -336,6 +335,8 @@ func main() {
 	// Databases from before read_only existed.
 	db.Exec(`ALTER TABLE chats ADD COLUMN read_only TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`UPDATE chats SET read_only = ? WHERE jid = ?`, officialOnly, types.PSAJID.String())
+	// And from when history sync's read-only one-to-one chats were kept so.
+	db.Exec(`UPDATE chats SET read_only = '' WHERE jid NOT LIKE '%@g.us' AND jid != ?`, types.PSAJID.String())
 	// And from before the chat menu.
 	for _, col := range []string{
 		`chats ADD COLUMN wa_jid TEXT NOT NULL DEFAULT ''`,
@@ -930,10 +931,10 @@ func (b *Bridge) historySync(e *events.HistorySync) {
 		switch {
 		case chat == types.PSAJID:
 			readOnly = officialOnly
+		// History sync marks many one-to-one chats read-only that the phone
+		// still writes to; WhatsApp ignores it there, and so does this.
 		case conv.GetReadOnly() && chat.Server == types.GroupServer:
 			readOnly = notMember
-		case conv.GetReadOnly():
-			readOnly = cantSend
 		}
 		// pinned is when it was pinned. Only the first sync carries pins (the
 		// later ones say 0 for every chat): those keep what the app state set.
