@@ -134,6 +134,7 @@ development build: updates are off	development build: updates are off
 Device logged out. Generating a new QR…	Device logged out. Generating a new QR…
 Document	Document
 download	download
+Download	Download
 Download and show in folder	Download and show in folder
 Download from Disroot	Download from Disroot
 Download to the Downloads folder	Download to the Downloads folder
@@ -356,6 +357,7 @@ The bridge stopped. Log at {path}	The bridge stopped. Log at {path}
 The original message isn't loaded	The original message isn't loaded
 This message can no longer be edited	This message can no longer be edited
 This message can't be forwarded	This message can't be forwarded
+This message has no file to download	This message has no file to download
 This message has no text to copy	This message has no text to copy
 This number isn't on WhatsApp	This number isn't on WhatsApp
 This number isn't on WhatsApp.	This number isn't on WhatsApp.

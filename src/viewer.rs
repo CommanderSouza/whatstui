@@ -158,14 +158,22 @@ impl App {
     /// viewer's media saved to the downloads folder, once it's here.
     fn viewer_save(&mut self, reveal: bool) {
         let Some(v) = self.viewer.as_ref() else { return };
-        let (chat, id) = (v.chat.clone(), v.id.clone());
-        if self.media_file(&chat, &id).is_some() {
-            return self.save_media(&chat, &id, reveal);
+        let (chat, id, loading) = (v.chat.clone(), v.id.clone(), v.state == State::Loading);
+        self.download_media(&chat, &id, reveal, loading);
+    }
+
+    /// The message's media saved to the downloads folder, at once when it's
+    /// on disk, else once it's downloaded; `loading` when it's already on
+    /// its way.
+    pub(crate) fn download_media(&mut self, chat: &str, id: &str, reveal: bool, loading: bool) {
+        if self.media_file(chat, id).is_some() {
+            return self.save_media(chat, id, reveal);
         }
-        if self.save_when_ready.is_none() && v.state != State::Loading {
+        let asked = self.save_when_ready.as_ref().is_some_and(|(c, i, _)| c == chat && i == id);
+        if !asked && !loading && !self.opening(chat, id) {
             self.cmd(json!({"c": "download", "chat": chat, "id": id}));
         }
-        self.save_when_ready = Some((chat, id, reveal));
+        self.save_when_ready = Some((chat.to_string(), id.to_string(), reveal));
         self.note(tr!("Downloading…"));
     }
 

@@ -1377,11 +1377,12 @@ fn conversation(f: &mut Frame, app: &mut App, area: Rect) {
             });
         }
     }
-    // Photos and videos only whole, as the big emojis.
+    // Photos and videos, cut where the conversation's edges cut them.
     for p in &pics {
-        if p.row >= start && p.row + p.h <= end && p.col + p.w <= msgs_area.width as usize {
-            let rect = Rect::new(msgs_area.x + p.col as u16, y_of(p.row), p.w as u16, p.h as u16);
-            crate::media::draw(f, app, p, rect);
+        let (top, bottom) = (p.row.max(start), (p.row + p.h).min(end));
+        if top < bottom && p.col + p.w <= msgs_area.width as usize {
+            let rect = Rect::new(msgs_area.x + p.col as u16, y_of(top), p.w as u16, (bottom - top) as u16);
+            crate::media::draw(f, app, p, rect, (top - p.row) as u16);
         }
     }
     // Where each message's text is, for a selection with the mouse, lit over it.

@@ -115,7 +115,7 @@ Moving from ZapFast? Pair this app separately; it uses its own session and stora
 | `↑` in an empty message box, or in a chat where only admins write | pick a message, starting from the newest; the message box shows what the picked one takes |
 | `↑` `↓` / `k` `j` on a picked message | move to the one before or after (the conversation scrolls to keep it on screen; `↓` past the newest goes back to the box) |
 | `g` `G` / `Home` `End` on a picked message | to the oldest or newest loaded |
-| `Enter`, `Alt+R`, `Ctrl+C`, `i`, `E`, `R`, `F`, `Del`, `m` on a picked message | open its photo, video, document (in its app) or place (in Maps) or play its audio, reply, copy, its info (yours), edit it (yours, within 15 minutes; `Esc` gives up), react, forward, delete, its menu |
+| `Enter`, `Alt+R`, `Ctrl+C`, `i`, `d`, `E`, `R`, `F`, `Del`, `m` on a picked message | open its photo, video, document (in its app) or place (in Maps) or play its audio, reply, copy, its info (yours), save its file to your downloads folder, edit it (yours, within 15 minutes; `Esc` gives up), react, forward, delete, its menu |
 | `Esc` / `Tab` on a picked message | back to the message box / to the chat list |
 | `Alt+R` | reply to the chat's last message; again, to the one before (`Esc` gives up) |
 | `Ctrl+B` / `Ctrl+I` | bold / italic (`Alt+B` / `Alt+I` where the terminal keeps them) |
@@ -145,7 +145,7 @@ Use the wheel over the chat list or conversation to scroll it, and drag the divi
 
 Hovering a message shows a chevron in its corner (a right-click, or `m` on
 a picked message, does the same) with its menu: **Responder**, **Copiar**, **Editar** (yours, for 15
-minutes), **Reagir**, **Abrir no Maps** (a shared place), **Dados da mensagem**
+minutes), **Reagir**, **Abrir no Maps** (a shared place), **Baixar** (a photo, video, audio, document or sticker, to your downloads folder), **Dados da mensagem**
 (yours: when it was delivered, read and played; in a group, by whom, and how
 many it hasn't reached yet) and **Apagar**. Responder shows the message over the
 message box, with ✕ to give up; what's sent next goes as its reply. Apagar puts a checkbox by each message to pick

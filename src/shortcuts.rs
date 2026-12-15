@@ -100,6 +100,7 @@ fn sections(app: &App) -> Vec<Section> {
                 ("Alt+R", tr!("Reply")),
                 ("Ctrl+C", tr!("Copy")),
                 ("i", tr!("Message info (yours)")),
+                ("d", tr!("Download to the Downloads folder")),
                 ("E", tr!("Edit (yours, for 15 minutes)")),
                 ("R", tr!("React")),
                 ("F", tr!("Forward")),

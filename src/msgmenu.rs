@@ -31,6 +31,7 @@ const TRASH: &str = "\u{f1f8}";
 const CLOSE: &str = "\u{f00d}";
 const MAP_PIN: &str = "\u{f041}";
 const INFO: &str = "\u{f05a}";
+const DOWNLOAD: &str = "\u{f019}";
 pub(crate) const BOX_OFF: &str = "\u{f0131}";
 pub(crate) const BOX_ON: &str = "\u{f0135}";
 
@@ -81,6 +82,8 @@ enum Act {
     Maps,
     /// "Dados da mensagem": who got and read one of yours.
     Info,
+    /// The photo, video, audio, document or sticker, to the downloads folder.
+    Download,
     Sep,
     Delete,
 }
@@ -130,6 +133,7 @@ enum PickKey {
     Reply,
     Copy,
     Info,
+    Download,
     Edit,
     React,
     Forward,
@@ -170,6 +174,7 @@ fn pick_key_of(k: KeyEvent) -> Option<PickKey> {
         KeyCode::Home | KeyCode::Char('g') => PickKey::Edge(false),
         KeyCode::End | KeyCode::Char('G') => PickKey::Edge(true),
         KeyCode::Char('i' | 'I') => PickKey::Info,
+        KeyCode::Char('d' | 'D') => PickKey::Download,
         KeyCode::Char('e' | 'E') => PickKey::Edit,
         KeyCode::Char('r' | 'R') => PickKey::React,
         KeyCode::Char('f' | 'F') => PickKey::Forward,
@@ -295,6 +300,7 @@ fn label(a: Act) -> (&'static str, &'static str) {
         Act::Forward => (crate::forward::ICON, tr!("Forward")),
         Act::Maps => (MAP_PIN, tr!("Open in Maps")),
         Act::Info => (INFO, tr!("Message info")),
+        Act::Download => (DOWNLOAD, tr!("Download")),
         Act::Delete => (TRASH, tr!("Delete")),
         Act::Sep => ("", ""),
     }
@@ -365,6 +371,9 @@ impl App {
         if m.place.as_ref().is_some_and(|p| !p.url.is_empty()) {
             v.push(Act::Maps);
         }
+        if m.media.is_some() && m.place.is_none() && !revoked(m) {
+            v.push(Act::Download);
+        }
         if m.from_me && m.status > 0 && m.call.is_none() && !revoked(m) && !self.self_chat(chat) {
             v.push(Act::Info);
         }
@@ -427,6 +436,7 @@ impl App {
                 }
             }
             Act::Info => self.open_msg_info(p.chat, p.id),
+            Act::Download => self.download_media(&p.chat, &p.id, false, false),
             Act::React => {
                 let anchor = self.bubbles.iter().find(|h| h.id == p.id).map(|h| Rect { height: 1, ..h.rect });
                 self.open_react_bar(p.id, anchor.unwrap_or(Rect::new(p.at.x, p.at.y, 1, 1)));
@@ -660,6 +670,8 @@ impl App {
             PickKey::Copy => self.note(tr!("This message has no text to copy")),
             PickKey::Info if acts.contains(&Act::Info) => self.msg_act(popup(Act::Info), Act::Info),
             PickKey::Info => self.note(tr!("Info only for your own sent messages")),
+            PickKey::Download if acts.contains(&Act::Download) => self.msg_act(popup(Act::Download), Act::Download),
+            PickKey::Download => self.note(tr!("This message has no file to download")),
             PickKey::Edit if !self.find_msg(&chat, &id).is_some_and(|m| m.from_me) => {
                 self.note(tr!("Only your own messages can be edited"));
             }

@@ -104,9 +104,10 @@ pub(crate) fn clock(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-/// Draws the picture at `rect` (the spot, on screen and whole), and keeps
-/// it for clicks; a photo not downloaded yet is asked for.
-pub fn draw(f: &mut Frame, app: &mut App, s: &PicSpot, rect: Rect) {
+/// Draws the picture at `rect`, the part of the spot on screen, `skip`
+/// rows of it above the conversation's top, and keeps it for clicks; a
+/// photo not downloaded yet is asked for.
+pub fn draw(f: &mut Frame, app: &mut App, s: &PicSpot, rect: Rect, skip: u16) {
     let Some(picker) = app.picker.as_ref() else { return };
     let font = picker.font_size();
     let cell = (font.width as u32, font.height as u32);
@@ -135,8 +136,17 @@ pub fn draw(f: &mut Frame, app: &mut App, s: &PicSpot, rect: Rect) {
         (true, false) => (s.secs > 0).then(|| clock(s.secs)),
     };
     let overlay = s.video.then(|| (label.clone().unwrap_or_default(), loading));
-    let key = (format!("pic:{}:{overlay:?}", src.as_deref().unwrap_or("-")), rect.width, rect.height);
+    let base = format!("pic:{}:{overlay:?}", src.as_deref().unwrap_or("-"));
+    let whole = Rect { y: 0, height: s.h as u16, ..rect };
+    let part = rect.height < whole.height;
+    // A part has the rows it shows in its key; one part of each picture is kept.
+    let key = match part {
+        false => (base.clone(), whole.width, whole.height),
+        true => (format!("{base}@{skip}"), rect.width, rect.height),
+    };
     if !app.protocols.contains_key(&key) {
+        let (w, h) = (whole.width as u32 * cell.0, whole.height as u32 * cell.1);
+        let full = (base.clone(), w, h);
         let img = src.as_ref().and_then(|p| match app.pictures.get(p) {
             Some(Picture::Ready(i)) => Some(i),
             _ => None,
@@ -147,19 +157,38 @@ pub fn draw(f: &mut Frame, app: &mut App, s: &PicSpot, rect: Rect) {
         let thumb = src.as_deref() == Some(s.thumb.as_str()) && !s.thumb.ends_with(".frame.jpg") && !s.sticker;
         let soft = img.filter(|_| thumb).map(|i| i.blur((i.width().max(i.height()) as f32 / 30.0).max(1.5)));
         let img = soft.as_ref().or(img);
-        let (w, h) = (rect.width as u32 * cell.0, rect.height as u32 * cell.1);
-        let center = middle(rect, cell);
-        let pic = match img {
-            Some(i) if s.sticker => contain(i, w, h),
-            _ => compose(img, w, h, cell, center, overlay.as_ref().map(|(l, busy)| (l.as_str(), *busy)), false),
+        let pic = match app.composed.get(&full) {
+            Some(pic) => pic.clone(),
+            None => {
+                let center = middle(whole, cell);
+                match img {
+                    Some(i) if s.sticker => contain(i, w, h),
+                    _ => compose(img, w, h, cell, center, overlay.as_ref().map(|(l, busy)| (l.as_str(), *busy)), false),
+                }
+            }
+        };
+        let pic = match part {
+            false => pic,
+            true => {
+                let cut = pic.crop_imm(0, skip as u32 * cell.1, w, rect.height as u32 * cell.1);
+                if app.composed.len() >= 8 && !app.composed.contains_key(&full) {
+                    app.composed.clear();
+                }
+                app.composed.insert(full, pic);
+                let other = format!("{base}@");
+                app.protocols.retain(|(k, _, _), _| !k.starts_with(&other));
+                cut
+            }
         };
         let Some(picker) = app.picker.as_ref() else { return };
         let Ok(p) = picker.new_protocol(pic, Rect::new(0, 0, rect.width, rect.height).into(), Resize::Fit(None)) else { return };
         app.protocols.insert(key.clone(), p);
     }
     f.render_widget(Image::new(&app.protocols[&key]), rect);
-    if loading {
-        spinner(f, rect);
+    // The spinner's cell, when the middle row is on screen.
+    let mid = whole.height / 2;
+    if loading && mid >= skip && mid - skip < rect.height {
+        spinner(f, Rect { y: rect.y + mid - skip, height: 1, ..rect });
     }
 }
 

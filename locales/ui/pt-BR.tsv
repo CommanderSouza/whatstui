@@ -134,6 +134,7 @@ development build: updates are off	build de desenvolvimento: atualizações desl
 Device logged out. Generating a new QR…	Aparelho desconectado. Gerando um QR novo…
 Document	Documento
 download	baixar
+Download	Baixar
 Download and show in folder	Baixar e mostrar na pasta
 Download from Disroot	Baixe do Disroot
 Download to the Downloads folder	Baixar para a pasta Downloads
@@ -356,6 +357,7 @@ The bridge stopped. Log at {path}	O bridge parou. Log em {path}
 The original message isn't loaded	A mensagem original não está carregada
 This message can no longer be edited	Essa mensagem não pode mais ser editada
 This message can't be forwarded	Essa mensagem não pode ser encaminhada
+This message has no file to download	Essa mensagem não tem arquivo para baixar
 This message has no text to copy	Essa mensagem não tem texto para copiar
 This number isn't on WhatsApp	Este número não está no WhatsApp
 This number isn't on WhatsApp.	Esse número não está no WhatsApp.

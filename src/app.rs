@@ -287,6 +287,9 @@ pub struct App {
     pub avatars: HashMap<String, Avatar>,
     /// Encoded for the terminal, per chat and size in cells.
     pub protocols: HashMap<(String, u16, u16), Protocol>,
+    /// Photos and videos' whole pictures, by key and pixels, while part of
+    /// one is cut off at an edge of the conversation: scrolling only crops.
+    pub(crate) composed: HashMap<(String, u32, u32), DynamicImage>,
     /// A resize or the window coming back: the cell's pixels may have changed (zoom).
     pub recheck_cell: bool,
     /// The `:` emoji autocomplete over the message box.
@@ -398,6 +401,7 @@ impl App {
             picker,
             avatars: HashMap::new(),
             protocols: HashMap::new(),
+            composed: HashMap::new(),
             recheck_cell: false,
             emoji: Default::default(),
             mention: Default::default(),
