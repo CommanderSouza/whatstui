@@ -187,8 +187,14 @@ pub struct App {
     pub open: Option<String>,
     pub msgs: HashMap<String, Vec<Msg>>,
     pub input: String,
-    /// In chars.
+    /// In chars, always on a grapheme's edge.
     pub caret: usize,
+    /// The column Up and Down keep while they pass shorter rows.
+    pub input_goal: Option<usize>,
+    /// The message box's first row on screen, when its text is taller than the box.
+    pub input_top: usize,
+    /// The message box's text rows on screen (from row `input_top`), for the mouse.
+    pub input_text: Rect,
     pub focus: Focus,
     pub search: String,
     pub filter: Filter,
@@ -341,6 +347,9 @@ impl App {
             msgs: HashMap::new(),
             input: String::new(),
             caret: 0,
+            input_goal: None,
+            input_top: 0,
+            input_text: Rect::default(),
             focus: Focus::Sidebar,
             search: String::new(),
             filter: Filter::All,
@@ -793,6 +802,12 @@ impl App {
             Ev::Term(TermEvent::Key(k)) => self.key(k),
             Ev::Term(TermEvent::Mouse(m)) => self.mouse(m),
             Ev::Term(TermEvent::Paste(s)) if self.focus == Focus::Input => self.insert(&s),
+            // Into the search, on one line.
+            Ev::Term(TermEvent::Paste(s)) if self.focus == Focus::Search => {
+                let s = crate::editor::clean(&s).replace('\n', " ");
+                self.search.push_str(s.trim());
+                self.searched();
+            }
             Ev::Term(_) => {}
         }
     }
@@ -1343,8 +1358,8 @@ impl App {
     fn key_search(&mut self, k: KeyEvent) {
         match k.code {
             KeyCode::Esc => {
-                self.search.clear();
-                self.found = None;
+                // A search still waiting to be asked goes too.
+                self.clear_search();
                 self.focus = Focus::Sidebar;
                 self.cursor_to_first();
             }
@@ -1418,56 +1433,40 @@ impl App {
         self.cursor_to_first();
     }
 
-    /// Up or down a line of the message box as it's drawn, keeping the
-    /// column. Past the first or last line the conversation scrolls, as in slick.
+    /// The message box's rows at its width on the last draw.
+    pub(crate) fn input_rows(&self) -> Vec<crate::editor::Row> {
+        crate::editor::layout(&self.input, self.input_width)
+    }
+
+    /// Up or down a row of the message box as it's drawn, keeping the
+    /// column. Past the first or last row the conversation scrolls, as in slick.
     fn caret_line(&mut self, delta: isize) {
-        let len = self.input.chars().count();
-        let (row, col) = crate::ui::caret_pos(&self.input, self.caret, self.input_width);
-        let target = row.checked_add_signed(delta);
-        let mut best = None;
-        for i in 0..=len {
-            let (r, c) = crate::ui::caret_pos(&self.input, i, self.input_width);
-            if Some(r) == target && c <= col {
-                best = Some(i);
-            } else if target.is_some_and(|t| r > t) {
-                break;
+        let rows = self.input_rows();
+        let goal = self.input_goal.unwrap_or_else(|| crate::editor::caret_pos(&self.input, &rows, self.caret).1);
+        match crate::editor::vertical(&self.input, &rows, self.caret, delta, goal) {
+            Some(i) => {
+                self.caret = i;
+                self.input_goal = Some(goal);
             }
-        }
-        match best {
-            Some(i) => self.caret = i,
             None if delta < 0 => self.scroll += 1,
             None => self.scroll = self.scroll.saturating_sub(1),
         }
     }
 
-    /// Ctrl+←: the start of this word, or of the one before.
-    fn word_left(&self) -> usize {
-        let chars: Vec<char> = self.input.chars().collect();
-        let mut i = self.caret;
-        while i > 0 && !chars[i - 1].is_alphanumeric() {
-            i -= 1;
-        }
-        while i > 0 && chars[i - 1].is_alphanumeric() {
-            i -= 1;
-        }
-        i
-    }
-
-    /// Ctrl+→: the end of this word, or of the next one.
-    fn word_right(&self) -> usize {
-        let chars: Vec<char> = self.input.chars().collect();
-        let mut i = self.caret;
-        while i < chars.len() && !chars[i].is_alphanumeric() {
-            i += 1;
-        }
-        while i < chars.len() && chars[i].is_alphanumeric() {
-            i += 1;
-        }
-        i
+    /// The text between the caret and `to` taken out, the caret where it began.
+    fn cut(&mut self, to: usize) {
+        let (a, b) = (to.min(self.caret), to.max(self.caret));
+        let (from, upto) = (self.byte_at(a), self.byte_at(b));
+        self.input.replace_range(from..upto, "");
+        self.caret = a;
     }
 
     fn key_input(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        // Only Up and Down keep the column they started at.
+        if !matches!(k.code, KeyCode::Up | KeyCode::Down) {
+            self.input_goal = None;
+        }
         if self.format_key(k) {
             return;
         }
@@ -1479,38 +1478,29 @@ impl App {
             KeyCode::Esc if self.replying() => self.cancel_reply(),
             KeyCode::Esc => self.close_chat(),
             KeyCode::Tab => self.focus = Focus::Sidebar,
-            KeyCode::Backspace if self.caret > 0 => {
-                self.caret -= 1;
-                self.remove_at(self.caret);
-            }
-            KeyCode::Delete if self.caret < self.input.chars().count() => self.remove_at(self.caret),
-            KeyCode::Left if ctrl => self.caret = self.word_left(),
-            KeyCode::Right if ctrl => self.caret = self.word_right(),
-            KeyCode::Left => self.caret = self.caret.saturating_sub(1),
-            KeyCode::Right => self.caret = (self.caret + 1).min(self.input.chars().count()),
+            // A whole grapheme at a time: an emoji with its skin tone, a
+            // letter with its accent.
+            KeyCode::Backspace if ctrl => self.cut(crate::editor::word_back(&self.input, self.caret)),
+            KeyCode::Backspace if self.caret > 0 => self.cut(crate::editor::prev(&self.input, self.caret)),
+            KeyCode::Delete if ctrl => self.cut(crate::editor::word_right(&self.input, self.caret)),
+            KeyCode::Delete if self.caret < self.input.chars().count() => self.cut(crate::editor::next(&self.input, self.caret)),
+            KeyCode::Left if ctrl => self.caret = crate::editor::word_left(&self.input, self.caret),
+            KeyCode::Right if ctrl => self.caret = crate::editor::word_right(&self.input, self.caret),
+            KeyCode::Left => self.caret = crate::editor::prev(&self.input, self.caret),
+            KeyCode::Right => self.caret = crate::editor::next(&self.input, self.caret),
             // As in slick: Up in an empty box picks the newest message, to
             // act on it (E edits yours).
             KeyCode::Up if self.input.is_empty() && self.start_pick() => {}
             KeyCode::Up => self.caret_line(-1),
             KeyCode::Down => self.caret_line(1),
-            KeyCode::Home => self.caret = 0,
-            KeyCode::End => self.caret = self.input.chars().count(),
+            KeyCode::Home if ctrl => self.caret = 0,
+            KeyCode::Home => self.caret = crate::editor::home(&self.input, &self.input_rows(), self.caret),
+            KeyCode::End => self.caret = crate::editor::end(&self.input, &self.input_rows(), self.caret),
             KeyCode::Char('u') if ctrl => {
                 self.input.clear();
                 self.caret = 0;
             }
-            KeyCode::Char('w') if ctrl => {
-                let chars: Vec<char> = self.input.chars().collect();
-                let mut i = self.caret;
-                while i > 0 && chars[i - 1] == ' ' {
-                    i -= 1;
-                }
-                while i > 0 && chars[i - 1] != ' ' {
-                    i -= 1;
-                }
-                self.input = chars[..i].iter().chain(&chars[self.caret..]).collect();
-                self.caret = i;
-            }
+            KeyCode::Char('w') if ctrl => self.cut(crate::editor::word_back(&self.input, self.caret)),
             KeyCode::Char(c) if !ctrl => self.insert(&c.to_string()),
             _ => {}
         }
@@ -1532,16 +1522,11 @@ impl App {
             return;
         }
         let at = self.byte_at(self.caret);
-        let s = s.replace("\r\n", "\n").replace('\r', "\n");
+        let s = crate::editor::clean(s);
         self.input.insert_str(at, &s);
-        self.caret += s.chars().count();
-    }
-
-    fn remove_at(&mut self, caret: usize) {
-        let at = self.byte_at(caret);
-        if at < self.input.len() {
-            self.input.remove(at);
-        }
+        // A mark typed after a letter joins it: the caret stays on an edge.
+        self.caret = crate::editor::snap(&self.input, self.caret + s.chars().count());
+        self.input_goal = None;
     }
 
     fn send(&mut self) {
@@ -1696,8 +1681,27 @@ impl App {
                 let f = self.chips.iter().find(|(r, _)| r.contains(at)).map(|(_, f)| *f).unwrap();
                 self.set_filter(f);
             }
+            // On the text: the caret goes where it's clicked.
             MouseEventKind::Down(MouseButton::Left) if self.input_area.contains(at) && self.open.is_some() => {
                 self.focus_input();
+                let t = self.input_text;
+                if t.width > 0 && at.y >= t.y && at.x >= t.x && !self.read_only_open() {
+                    let rows = self.input_rows();
+                    let row = self.input_top + (at.y - t.y) as usize;
+                    self.caret = crate::editor::at_col(&self.input, &rows, row, (at.x - t.x) as usize);
+                    self.input_goal = None;
+                }
+            }
+            // The wheel over a long message moves through it.
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if self.input_area.contains(at) && self.input_rows().len() > self.input_text.height as usize => {
+                let delta = if m.kind == MouseEventKind::ScrollUp { -1 } else { 1 };
+                let rows = self.input_rows();
+                let goal = crate::editor::caret_pos(&self.input, &rows, self.caret).1;
+                for _ in 0..3 {
+                    if let Some(c) = crate::editor::vertical(&self.input, &rows, self.caret, delta, goal) {
+                        self.caret = c;
+                    }
+                }
             }
             _ => {}
         }
@@ -1863,5 +1867,123 @@ mod tests {
         app.scroll = 40;
         press(&mut app, KeyCode::End, KeyModifiers::CONTROL);
         assert_eq!(app.scroll, 0);
+    }
+
+    fn typed(app: &mut App, text: &str) {
+        for c in text.chars() {
+            plain(app, if c == '\n' { KeyCode::Enter } else { KeyCode::Char(c) });
+        }
+    }
+
+    /// The app drawn on a terminal `w` by `h`, as text, a line per row.
+    fn screen(app: &mut App, w: u16, h: u16) -> (Vec<String>, ratatui::layout::Position) {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let rows = (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()).collect();
+        let at = term.get_cursor_position().unwrap();
+        (rows, at)
+    }
+
+    const LONG: &str = "Bom dia! Ontem conversei com o pessoal sobre a mudança e ficou combinado que a gente começa na segunda, às 8h, com café e pão de queijo para todo mundo 👍🏽 Depois do almoço vemos o resto.";
+
+    #[test]
+    fn a_long_message_is_sent_whole() {
+        let mut app = opened();
+        app.input_width = 30;
+        app.on(Ev::Term(TermEvent::Paste(LONG.into())));
+        assert_eq!(app.input, LONG);
+        assert_eq!(app.caret, LONG.chars().count());
+        // Up and Down go through its rows, keeping the column, and edit in the middle.
+        plain(&mut app, KeyCode::Up);
+        plain(&mut app, KeyCode::Up);
+        let (row, _) = crate::editor::caret_pos(&app.input, &app.input_rows(), app.caret);
+        assert_eq!(row, app.input_rows().len() - 3);
+        typed(&mut app, "XYZ");
+        assert!(app.input.contains("XYZ"));
+        for _ in 0..3 {
+            plain(&mut app, KeyCode::Backspace);
+        }
+        assert_eq!(app.input, LONG);
+    }
+
+    #[test]
+    fn a_multi_line_paste_does_not_send() {
+        let mut app = opened();
+        app.on(Ev::Term(TermEvent::Paste("first line\r\nsecond\tline\n".into())));
+        assert_eq!(app.input, "first line\nsecond    line\n");
+    }
+
+    #[test]
+    fn backspace_takes_a_whole_emoji_or_accented_letter() {
+        let mut app = opened();
+        app.insert("ok 👍🏽 e\u{301}");
+        plain(&mut app, KeyCode::Backspace);
+        assert_eq!(app.input, "ok 👍🏽 ");
+        plain(&mut app, KeyCode::Backspace);
+        plain(&mut app, KeyCode::Backspace);
+        assert_eq!(app.input, "ok ");
+        app.insert("👨‍👩‍👧!");
+        plain(&mut app, KeyCode::Left);
+        plain(&mut app, KeyCode::Left);
+        assert_eq!(app.caret, 3);
+        plain(&mut app, KeyCode::Delete);
+        assert_eq!(app.input, "ok !");
+    }
+
+    #[test]
+    fn ctrl_w_stops_at_the_line_break() {
+        let mut app = opened();
+        app.insert("one two\nthree");
+        press(&mut app, KeyCode::Char('w'), KeyModifiers::CONTROL);
+        assert_eq!(app.input, "one two\n");
+        press(&mut app, KeyCode::Char('w'), KeyModifiers::CONTROL);
+        assert_eq!(app.input, "one two");
+    }
+
+    #[test]
+    fn paste_goes_into_the_search() {
+        let mut app = opened();
+        app.focus = Focus::Search;
+        app.on(Ev::Term(TermEvent::Paste("João\nSilva".into())));
+        assert_eq!(app.search, "João Silva");
+        assert!(app.input.is_empty());
+    }
+
+    #[test]
+    fn the_box_shows_every_row_of_a_long_message() {
+        let mut app = opened();
+        app.insert(LONG);
+        let (rows, cursor) = screen(&mut app, 100, 40);
+        let text: String = rows.join("\n");
+        // Its first and last words are both on screen: the box grew to fit.
+        assert!(text.contains("Bom dia!"), "{text}");
+        assert!(text.contains("resto."), "{text}");
+        // The caret is right after the last word.
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let before: String = (0..cursor.x).map(|x| buf[(x, cursor.y)].symbol().to_string()).collect();
+        assert!(before.ends_with("resto."), "{before:?}");
+        assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    }
+
+    #[test]
+    fn a_message_taller_than_the_box_scrolls_with_the_caret() {
+        let mut app = opened();
+        let many: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        app.insert(many.trim_end());
+        let (rows, _) = screen(&mut app, 80, 30);
+        let text = rows.join("\n");
+        assert!(text.contains("line 30") && !text.contains("line 1\u{20}"), "{text}");
+        // Back to the start: the view follows the caret up, a row at a time.
+        press(&mut app, KeyCode::Home, KeyModifiers::CONTROL);
+        let (rows, cursor) = screen(&mut app, 80, 30);
+        assert!(rows[cursor.y as usize].contains("line 1 "), "{:?}", rows[cursor.y as usize]);
+        // Down from there moves the caret within the view, which stays put.
+        let top = app.input_top;
+        plain(&mut app, KeyCode::Down);
+        screen(&mut app, 80, 30);
+        assert_eq!(app.input_top, top);
     }
 }

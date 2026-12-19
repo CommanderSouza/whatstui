@@ -1247,7 +1247,10 @@ fn conversation(f: &mut Frame, app: &mut App, area: Rect) {
     let input_h = if selecting {
         3
     } else if read_only.is_empty() {
-        input_lines(&app.input, area.width.saturating_sub(8) as usize).len().clamp(1, 6) as u16 + 4 + crate::attach::rows(app) + crate::msgmenu::reply_rows(app, area.width) + editing
+        // The box grows with its text, measured at the width it's drawn at,
+        // up to a third of the conversation; then it scrolls.
+        let rows = crate::editor::layout(&app.input, input_text_width(area.width)).len();
+        rows.clamp(1, input_max_rows(area.height)) as u16 + 4 + crate::attach::rows(app) + crate::msgmenu::reply_rows(app, area.width) + editing
     } else {
         3
     };
@@ -1496,40 +1499,56 @@ fn input_box(f: &mut Frame, app: &mut App, area: Rect) {
     let rounded = app.rounded_graphics();
     let box_w = (area.width as usize).saturating_sub(2);
     // The clip and the smiley come before the text, as on WhatsApp Web.
-    let width = box_w.saturating_sub(6 + ICONS_W);
+    let width = input_text_width(area.width);
     app.input_width = width;
     let x = area.x + 1;
-    let rows: Vec<String> = if app.input.is_empty() { vec![String::new()] } else { input_lines(&app.input, width) };
-    let (crow, ccol) = caret_pos(&app.input, app.caret, width);
+    let rows = crate::editor::layout(&app.input, width);
+    let (crow, ccol) = crate::editor::caret_pos(&app.input, &rows, app.caret);
     // The reply and the attached files' cards sit over the text, inside the field.
     let reply = crate::msgmenu::reply_rows(app, area.width);
     let strip = reply + crate::attach::rows(app);
     let h = (area.height as usize).saturating_sub(4 + strip as usize).max(1);
-    let first = (crow + 1).saturating_sub(h);
+    // The view stays where it is while the caret is in it, and moves only
+    // as far as it takes to show the caret.
+    let mut top = app.input_top.min(rows.len().saturating_sub(h));
+    if crow < top {
+        top = crow;
+    } else if crow >= top + h {
+        top = crow + 1 - h;
+    }
+    app.input_top = top;
 
     let field = Style::new().fg(crate::theme::text()).bg(crate::theme::field());
     // The padding rows' end cells stay bare: the pictures round them.
     let edge = if rounded { Style::new() } else { field };
     let padding = Line::from(vec![Span::styled(" ", edge), Span::styled(" ".repeat(box_w.saturating_sub(2)), field), Span::styled(" ", edge)]);
-    let shown: Vec<&String> = rows.iter().skip(first).take(h).collect();
-    // The formatting shows as it's typed; each row's start in the text for
-    // that: a row ends at the width, or at a newline it takes.
+    // The formatting shows as it's typed, from each row's start in the text.
     let chars: Vec<char> = app.input.chars().collect();
     let looks = crate::markup::scan(&chars);
-    let mut starts = Vec::with_capacity(rows.len());
-    let mut at = 0;
-    for r in &rows {
-        starts.push(at);
-        at += r.chars().count();
-        if chars.get(at) == Some(&'\n') {
-            at += 1;
-        }
-    }
+    let shown: Vec<(usize, String)> = rows
+        .iter()
+        .skip(top)
+        .take(h)
+        .map(|r| {
+            let mut text: String = chars[r.start..r.end].iter().collect();
+            // A space the width broke at, past the width: not drawn.
+            if r.soft && text.width() > width && text.ends_with(' ') {
+                text.pop();
+            }
+            (r.start, text)
+        })
+        .collect();
+    // A scrollbar in the margin when the text is taller than the box.
+    let thumb = (rows.len() > h).then(|| {
+        let size = (h * h / rows.len()).max(1);
+        let at = top * (h - size) / (rows.len() - h).max(1);
+        at..at + size
+    });
     let n = shown.len();
     let mut lines = vec![Line::default(), padding.clone()];
     lines.extend((0..strip).map(|_| Line::from(Span::styled(" ".repeat(box_w), field))));
     let icon = Style::new().fg(crate::theme::meta_in()).bg(crate::theme::field());
-    for (i, row) in shown.into_iter().enumerate() {
+    for (i, (start, row)) in shown.iter().enumerate() {
         let icons = if i == 0 {
             vec![Span::styled(format!("{CLIP}  "), icon), Span::styled(format!("{SMILEY}  "), icon)]
         } else {
@@ -1546,13 +1565,19 @@ fn input_box(f: &mut Frame, app: &mut App, area: Rect) {
             };
             vec![Span::styled(truncate(hint, width), Style::new().fg(crate::theme::meta_in()).bg(crate::theme::field()))]
         } else {
-            crate::markup::typed_row(row, starts[first + i], &looks, field, crate::theme::code_in(), crate::theme::meta_in())
+            crate::markup::typed_row(row, *start, &looks, field, crate::theme::code_in(), crate::theme::meta_in())
         };
         let pad = width.saturating_sub(row_width(&text));
         let mut spans = vec![Span::styled("   ", field)];
         spans.extend(icons);
         spans.extend(text);
-        spans.push(Span::styled(" ".repeat(pad + 3), field));
+        match &thumb {
+            Some(t) => {
+                let bar = if t.contains(&i) { Span::styled("┃", Style::new().fg(crate::theme::meta_in()).bg(crate::theme::field())) } else { Span::styled("│", Style::new().fg(crate::theme::rule_in()).bg(crate::theme::field())) };
+                spans.extend([Span::styled(" ".repeat(pad + 1), field), bar, Span::styled(" ", field)]);
+            }
+            None => spans.push(Span::styled(" ".repeat(pad + 3), field)),
+        }
         lines.push(Line::from(spans));
     }
     lines.push(padding);
@@ -1571,57 +1596,21 @@ fn input_box(f: &mut Frame, app: &mut App, area: Rect) {
     let text_y = area.y + 2 + strip;
     app.attach_btn = Rect::new(x + 2, text_y, 3, 1);
     app.emoji_btn = Rect::new(x + 5, text_y, 3, 1);
+    app.input_text = Rect::new(x + 3 + ICONS_W as u16, text_y, width as u16, n as u16);
     if focused && !picking {
-        f.set_cursor_position(Position::new(x + 3 + ICONS_W as u16 + ccol as u16, text_y + (crow - first) as u16));
+        f.set_cursor_position(Position::new(x + 3 + ICONS_W as u16 + ccol as u16, text_y + (crow - top) as u16));
     }
 }
 
-/// The message box breaks lines by width at any grapheme: easy to put the caret on.
-fn input_lines(s: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut out = vec![String::new()];
-    let mut w = 0;
-    for (g, cw) in clusters(s) {
-        if g == "\n" {
-            out.push(String::new());
-            w = 0;
-            continue;
-        }
-        if w + cw > width {
-            out.push(String::new());
-            w = 0;
-        }
-        out.last_mut().unwrap().push_str(g);
-        w += cw;
-    }
-    out
+/// The message box's text width in a conversation `pane_w` cells wide:
+/// the field's margins, the clip and the smiley, and its padding go.
+pub(crate) fn input_text_width(pane_w: u16) -> usize {
+    (pane_w as usize).saturating_sub(2).saturating_sub(6 + ICONS_W).max(1)
 }
 
-/// Where the caret, in chars, shows; inside a grapheme, past it.
-pub(crate) fn caret_pos(s: &str, caret: usize, width: usize) -> (usize, usize) {
-    let width = width.max(1);
-    let (mut row, mut col, mut n) = (0, 0, 0);
-    for (g, cw) in clusters(s) {
-        if n >= caret {
-            break;
-        }
-        n += g.chars().count();
-        if g == "\n" {
-            row += 1;
-            col = 0;
-            continue;
-        }
-        if col + cw > width {
-            row += 1;
-            col = 0;
-        }
-        col += cw;
-    }
-    if col >= width {
-        (row + 1, 0)
-    } else {
-        (row, col)
-    }
+/// How many rows of text the message box grows to before it scrolls.
+pub(crate) fn input_max_rows(pane_h: u16) -> usize {
+    (pane_h as usize / 3).clamp(3, 12)
 }
 
 /// The color a group gives a member's name, theirs in every message and quote.

@@ -20,6 +20,7 @@ mod config;
 mod desktop;
 mod divider;
 mod drafts;
+mod editor;
 mod emoji;
 mod emoji_panel;
 mod events;

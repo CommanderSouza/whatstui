@@ -445,6 +445,13 @@ pub fn migrate() -> std::io::Result<()> {
 }
 
 pub(crate) fn xdg(var: &str, fallback: &str) -> PathBuf {
+    // Tests never read or write the real account, settings or drafts.
+    #[cfg(test)]
+    {
+        let _ = var;
+        return std::env::temp_dir().join(format!("whatstui-test-{}", std::process::id())).join(fallback);
+    }
+    #[cfg(not(test))]
     std::env::var_os(var)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
