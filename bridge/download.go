@@ -211,21 +211,17 @@ var exts = map[string]string{
 	"application/vnd.oasis.opendocument.presentation": "odp",
 	"application/zip": "zip", "application/x-zip-compressed": "zip", "application/vnd.rar": "rar", "application/x-rar-compressed": "rar",
 	"application/x-7z-compressed": "7z", "image/gif": "gif", "image/heic": "heic", "video/quicktime": "mov", "video/webm": "webm",
+	"application/json": "json", "application/x-tar": "tar", "application/gzip": "gz", "audio/wav": "wav", "audio/x-wav": "wav",
+	"audio/flac": "flac", "audio/opus": "opus", "video/x-matroska": "mkv", "image/bmp": "bmp", "image/tiff": "tiff",
 }
 
 // extOf is the extension a media's file gets from the type its sender
-// declared: letters and digits only, so it never makes a path of its own.
+// declared, from the list above only: the file is opened with xdg-open, so
+// a sender must not be able to make it a .desktop, .sh, .jar or .html.
 func extOf(mimeType string) string {
 	t, _, _ := mime.ParseMediaType(mimeType)
-	if e, ok := exts[t]; ok {
+	if e, ok := exts[strings.ToLower(t)]; ok {
 		return e
-	}
-	if es, _ := mime.ExtensionsByType(t); len(es) > 0 {
-		if e := strings.TrimPrefix(es[0], "."); e != "" && len(e) <= 8 && strings.IndexFunc(e, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
-		}) < 0 {
-			return e
-		}
 	}
 	return "bin"
 }
@@ -387,6 +383,15 @@ func linkOrCopy(from, to string) error {
 	if os.Link(from, to) == nil {
 		return nil
 	}
+	return copyFile(from, to)
+}
+
+// copyFile copies a file of the user's into the cache: never a hard link,
+// or the cache's touches and permissions would be the original's too.
+func copyFile(from, to string) error {
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
 	in, err := os.Open(from)
 	if err != nil {
 		return err
@@ -491,14 +496,23 @@ func (b *Bridge) download(chat, id string, auto bool) {
 }
 
 func (b *Bridge) fetch(part *waE2E.Message, path string) error {
-	ctx, cancel := context.WithTimeout(b.ctx, 2*time.Minute)
-	defer cancel()
 	dl := downloadable(part)
-	var data []byte
-	var err error
 	// WhatsApp's own announcements (the official account) carry no path,
 	// only a public static URL, still encrypted with the message's key.
-	if st, ok := dl.(interface{ GetStaticURL() string }); ok && dl.GetDirectPath() == "" && st.GetStaticURL() != "" {
+	st, static := dl.(interface{ GetStaticURL() string })
+	static = static && dl.GetDirectPath() == "" && st.GetStaticURL() != ""
+	// Documents and videos can be gigabytes: straight to disk, not memory,
+	// and with the time a big one takes.
+	if !static && (part.GetDocumentMessage() != nil || part.GetVideoMessage() != nil) {
+		ctx, cancel := context.WithTimeout(b.ctx, 30*time.Minute)
+		defer cancel()
+		return b.fetchToFile(ctx, dl, path)
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 2*time.Minute)
+	defer cancel()
+	var data []byte
+	var err error
+	if static {
 		data, err = b.cli.DangerousInternals().DownloadAndDecrypt(ctx, st.GetStaticURL(), dl.GetMediaKey(), whatsmeow.GetMediaType(dl), dl.GetFileEncSHA256(), dl.GetFileSHA256())
 	} else {
 		data, err = b.cli.Download(ctx, dl)
@@ -511,6 +525,27 @@ func (b *Bridge) fetch(part *waE2E.Message, path string) error {
 		return writeRaw(path, data)
 	}
 	return writeFile(path, data)
+}
+
+// fetchToFile downloads into path's .tmp and moves it into place once whole.
+func (b *Bridge) fetchToFile(ctx context.Context, dl whatsmeow.DownloadableMessage, path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	err = b.cli.DownloadToFile(ctx, dl, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func (b *Bridge) askReupload(chat, id, path string, part *waE2E.Message, waChat, waSender string, fromMe bool) error {

@@ -442,7 +442,7 @@ func (b *Bridge) commands() {
 		case "unread":
 			go b.unread(c.Chat, c.Limit)
 		case "send":
-			go b.send(c.Chat, c.Text, c.Reply)
+			b.queue(func() { b.send(c.Chat, c.Text, c.Reply) })
 		case "react":
 			go b.sendReaction(c.Chat, c.ID, c.Text)
 		case "edit":
@@ -473,7 +473,7 @@ func (b *Bridge) commands() {
 		case "sticker_fav":
 			b.actions <- c
 		case "forward":
-			go b.forward(c.Chat, c.IDs, c.To)
+			b.queue(func() { b.forward(c.Chat, c.IDs, c.To) })
 		case "msg_info":
 			go b.msgInfo(c.Chat, c.ID)
 		case "members":
@@ -492,6 +492,9 @@ func (b *Bridge) commands() {
 			emit(map[string]any{"t": "logged_out"})
 			os.Exit(0)
 		}
+	}
+	if err := in.Err(); err != nil {
+		logf("commands: %v", err)
 	}
 	// The TUI went away.
 	b.cli.Disconnect()
@@ -691,6 +694,11 @@ func (b *Bridge) message(e *events.Message, status int) *Msg {
 		}
 	}
 	if pm != nil {
+		if t := pm.GetType(); (t == waE2E.ProtocolMessage_REVOKE || t == waE2E.ProtocolMessage_MESSAGE_EDIT) &&
+			!b.mayChange(e, chat, pm.GetKey().GetID(), t == waE2E.ProtocolMessage_REVOKE) {
+			logf("ignored a change to %s by someone else", pm.GetKey().GetID())
+			return nil
+		}
 		var text string
 		switch pm.GetType() {
 		case waE2E.ProtocolMessage_REVOKE:
@@ -810,10 +818,56 @@ func (b *Bridge) sealedEdit(e *events.Message, sm *waE2E.SecretEncryptedMessage)
 	if pm == nil {
 		pm = &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), EditedMessage: m}
 	}
-	if pm.GetKey() == nil {
-		pm.Key = sm.GetTargetMessageKey()
+	// The edit is of the message the envelope names, not another one.
+	if target := sm.GetTargetMessageKey(); target != nil {
+		if pm.GetKey() != nil && pm.GetKey().GetID() != target.GetID() {
+			logf("edit %s: names %s, not %s", e.Info.ID, pm.GetKey().GetID(), target.GetID())
+			return nil
+		}
+		pm.Key = target
 	}
 	return pm
+}
+
+// mayChange is whether the one who sent e may edit or delete message id:
+// its author, or, deleting in a group, one of its admins. WhatsApp's
+// servers don't check this, so anyone in a group could otherwise rewrite
+// someone else's messages here. This device's own account may do either.
+func (b *Bridge) mayChange(e *events.Message, chat types.JID, id string, revoke bool) bool {
+	if e.Info.IsFromMe {
+		return true
+	}
+	var sender, waSender string
+	var fromMe bool
+	if err := b.db.QueryRow(`SELECT sender, wa_sender, from_me FROM messages WHERE chat = ? AND id = ?`, chat.String(), id).Scan(&sender, &waSender, &fromMe); err != nil {
+		// Nothing stored: nothing to change.
+		return false
+	}
+	by, raw := b.norm(e.Info.Sender).String(), e.Info.Sender.ToNonAD().String()
+	if !fromMe && (by == sender || raw == sender || (waSender != "" && (by == waSender || raw == waSender))) {
+		return true
+	}
+	if !revoke || chat.Server != types.GroupServer {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
+	defer cancel()
+	g, err := b.cli.GetGroupInfo(ctx, chat)
+	if err != nil {
+		logf("group info for a deletion: %v", err)
+		return false
+	}
+	for _, p := range g.Participants {
+		if !p.IsAdmin && !p.IsSuperAdmin {
+			continue
+		}
+		for _, j := range []types.JID{p.JID, p.LID, p.PhoneNumber} {
+			if !j.IsEmpty() && (j.ToNonAD().String() == raw || b.norm(j).String() == by) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func contextOf(m *waE2E.Message) *waE2E.ContextInfo {
@@ -1053,10 +1107,18 @@ func (b *Bridge) readElsewhere(chat string, ids []types.MessageID) {
 }
 
 func (b *Bridge) setStatus(chat types.JID, ids []types.MessageID, status int) {
+	// A receipt can come before SendMessage returns: the ticks never go
+	// back, so each message's status is what's stored, the highest seen.
+	by := map[int][]types.MessageID{}
 	for _, id := range ids {
 		b.db.Exec(`UPDATE messages SET status = max(status, ?) WHERE chat = ? AND id = ? AND from_me = 1`, status, chat.String(), id)
+		st := status
+		b.db.QueryRow(`SELECT status FROM messages WHERE chat = ? AND id = ? AND from_me = 1`, chat.String(), id).Scan(&st)
+		by[max(st, status)] = append(by[max(st, status)], id)
 	}
-	emit(map[string]any{"t": "status", "chat": chat.String(), "ids": ids, "status": status})
+	for st, ids := range by {
+		emit(map[string]any{"t": "status", "chat": chat.String(), "ids": ids, "status": st})
+	}
 }
 
 // syncGroups takes the names of the groups we're in, and who may send in

@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 /// How far a wheel notch goes: lines of messages, rows of chats.
 const WHEEL_LINES: usize = 6;
 const WHEEL_CHATS: usize = 3;
+/// The most text the message box takes, in bytes: far over any message,
+/// far under the line the helper reads its commands in.
+const MAX_INPUT_BYTES: usize = 1 << 20;
 
 #[derive(PartialEq)]
 pub enum Phase {
@@ -1521,6 +1524,11 @@ impl App {
         if self.read_only_open() {
             return;
         }
+        // A runaway paste (a whole file) would make one line too long for
+        // the helper to read: it stops there and the session drops.
+        if self.input.len() + s.len() > MAX_INPUT_BYTES {
+            return self.note(tr!("That's too much text for one message."));
+        }
         let at = self.byte_at(self.caret);
         let s = crate::editor::clean(s);
         self.input.insert_str(at, &s);
@@ -1985,5 +1993,65 @@ mod tests {
         plain(&mut app, KeyCode::Down);
         screen(&mut app, 80, 30);
         assert_eq!(app.input_top, top);
+    }
+
+    /// Every size of terminal, the tiny ones too, with messages of every
+    /// kind: the release build aborts on a panic, so drawing must never.
+    #[test]
+    fn drawing_never_panics_at_any_size() {
+        let mut app = app();
+        let mut g = chat("g@g.us", 3);
+        g.group = true;
+        g.name = "Família 👨‍👩‍👧 com um nome de grupo bem comprido para cortar".into();
+        app.chats = vec![g, chat("a", 1), chat("b@s.whatsapp.net", 0)];
+        let long = "Palavra ".repeat(80) + "https://example.org/um/link/bem/comprido?x=1 *negrito* _itálico_ ~riscado~ ```código``` > citação\n- item\n1. número";
+        let list = vec![
+            msg("g@g.us", "1", 1, json!({"text": long, "sender_name": "Zé 🧑🏽‍🌾"})),
+            msg("g@g.us", "2", 2, json!({"text": "日本語のテキストと絵文字🎉🎉🎉", "quote": "e\u{301}\u{301}\u{301} \t\u{1b}[31m", "quote_name": "Ana", "quote_id": "1"})),
+            msg("g@g.us", "3", 3, json!({"text": "👍🏽", "from_me": true, "status": 3, "reactions": [{"emoji": "❤️", "count": 2, "mine": true, "by": []}]})),
+            msg("g@g.us", "4", 4, json!({"text": "", "media": {"kind": "image", "mime": "image/jpeg", "seconds": 0, "ptt": false, "width": 4000, "height": 1, "thumb": "", "gif": false, "file": ""}})),
+            msg("g@g.us", "5", 5, json!({"text": "🎤 Audio 0:07", "media": {"kind": "audio", "mime": "audio/ogg", "seconds": 7, "ptt": true, "width": 0, "height": 0, "thumb": "", "gif": false, "file": ""}})),
+            msg("g@g.us", "6", 6, json!({"text": "📄 doc.pdf", "forwarded": 5, "media": {"kind": "document", "mime": "application/pdf", "seconds": 0, "ptt": false, "width": 0, "height": 0, "thumb": "", "gif": false, "file": ""}})),
+            msg("g@g.us", "7", 7, json!({"text": "\n\n\n", "card": {"title": "Título", "footer": "rodapé", "buttons": [{"text": "Abrir", "url": "https://example.org"}]}})),
+        ];
+        app.msgs.insert("g@g.us".into(), list);
+        app.open_chat("g@g.us".into());
+        app.focus_input();
+        app.insert(&("texto longo com acentuação e emoji 👍🏽 ".repeat(20) + "\n\nfim"));
+        for w in (1..60).chain([80, 120, 200]) {
+            for h in (1..24).chain([40, 60]) {
+                let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+                term.draw(|f| crate::ui::draw(f, &mut app)).unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
+            }
+        }
+        // The dialogs and popups over it, at small sizes too.
+        let states: [&[(KeyCode, KeyModifiers)]; 5] = [
+            &[(KeyCode::F(1), KeyModifiers::NONE)],
+            &[(KeyCode::Char('e'), KeyModifiers::ALT)],
+            &[(KeyCode::Char('s'), KeyModifiers::ALT)],
+            &[(KeyCode::Char('u'), KeyModifiers::CONTROL), (KeyCode::Up, KeyModifiers::NONE), (KeyCode::Char('m'), KeyModifiers::NONE)],
+            &[(KeyCode::Char('u'), KeyModifiers::CONTROL), (KeyCode::Char('@'), KeyModifiers::NONE)],
+        ];
+        for keys in states {
+            for &(code, mods) in keys {
+                press(&mut app, code, mods);
+            }
+            for w in [1, 4, 10, 20, 33, 50, 90] {
+                for h in [1, 3, 6, 10, 15, 30] {
+                    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+                    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+                }
+            }
+            plain(&mut app, KeyCode::Esc);
+            app.open_chat("g@g.us".into());
+            app.focus_input();
+        }
+        // Moving through the text at a narrow width, and picking messages.
+        app.input_width = 3;
+        for code in [KeyCode::Home, KeyCode::Up, KeyCode::End, KeyCode::Down, KeyCode::Left, KeyCode::Right] {
+            for _ in 0..50 {
+                plain(&mut app, code);
+            }
+        }
     }
 }

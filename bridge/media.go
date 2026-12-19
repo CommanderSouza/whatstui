@@ -50,9 +50,23 @@ type outFile struct {
 }
 
 var (
-	fileQ    = make(chan outFile, 256)
-	fileOnce sync.Once
+	outQ    = make(chan func(), 256)
+	outOnce sync.Once
 )
+
+// queue runs what goes out to WhatsApp one at a time, in the order it was
+// asked for: texts, files and forwards leave in the order they were sent
+// here, and a text sent after a photo doesn't overtake its upload.
+func (b *Bridge) queue(job func()) {
+	outOnce.Do(func() {
+		go func() {
+			for job := range outQ {
+				job()
+			}
+		}()
+	})
+	outQ <- job
+}
 
 // sendFile shows the message right away, pending, and queues the upload:
 // files attached together leave in the order they were given.
@@ -60,6 +74,15 @@ func (b *Bridge) sendFile(c Cmd) {
 	jid, err := types.ParseJID(c.Chat)
 	if err != nil || c.Path == "" {
 		return
+	}
+	// A pasted picture's file is ours: it goes however this ends.
+	queued := false
+	if c.Temp {
+		defer func() {
+			if !queued {
+				os.Remove(c.Path)
+			}
+		}()
 	}
 	var readOnly string
 	if b.db.QueryRow(`SELECT read_only FROM chats WHERE jid = ?`, c.Chat).Scan(&readOnly) == nil && readOnly != "" {
@@ -106,14 +129,8 @@ func (b *Bridge) sendFile(c Cmd) {
 		setContext(o.msg, o.quote.ctx)
 	}
 	b.storeFile(o, 0)
-	fileOnce.Do(func() {
-		go func() {
-			for o := range fileQ {
-				b.uploadFile(o)
-			}
-		}()
-	})
-	fileQ <- o
+	queued = true
+	b.queue(func() { b.uploadFile(o) })
 }
 
 // storeFile writes (or rewrites) the message as the TUI reads it.
@@ -141,7 +158,7 @@ func (b *Bridge) uploadFile(o outFile) {
 	}
 	// Ours plays (or opens) without a download.
 	if md, _ := mediaOf(o.msg); md != nil {
-		if err := linkOrCopy(o.cmd.Path, mediaFile(o.cmd.Chat, o.id, md.Mime)); err != nil {
+		if err := copyFile(o.cmd.Path, mediaFile(o.cmd.Chat, o.id, md.Mime)); err != nil {
 			logf("media cache %s: %v", o.id, err)
 		}
 	}

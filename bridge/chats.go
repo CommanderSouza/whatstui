@@ -376,6 +376,7 @@ func (b *Bridge) chatAction(c Cmd) {
 		Scan(&pinned, &archived, &mute, &unread, &marked, &fav, &favID) != nil {
 		return
 	}
+	var then func()
 	undo := func() {
 		b.db.Exec(`UPDATE chats SET pinned = ?, archived = ?, mute_until = ?, unread = ?, marked = ?, favorite = ?, fav_id = ? WHERE jid = ?`,
 			pinned, archived, mute, unread, marked, fav, favID, chat)
@@ -456,11 +457,11 @@ func (b *Bridge) chatAction(c Cmd) {
 		patch, what = buildFavorites(ids, int32(version), collection), tr("couldn't update favorites")
 	case "clear":
 		end := max(ts.Unix(), now.Unix())
-		b.forget(chat, end, false)
+		then = func() { b.forget(chat, end, false) }
 		patch, what, undo = buildClearChat(wa, ts, key), tr("couldn't clear the chat"), nil
 	case "delete":
 		end := max(ts.Unix(), now.Unix())
-		b.forget(chat, end, true)
+		then = func() { b.forget(chat, end, true) }
 		patch, what, undo = appstate.BuildDeleteChat(wa, ts, key, false), tr("couldn't delete the chat"), nil
 	default:
 		return
@@ -473,5 +474,12 @@ func (b *Bridge) chatAction(c Cmd) {
 			undo()
 			b.flush()
 		}
+		return
+	}
+	// Cleared or deleted here only once WhatsApp took it: a refusal keeps
+	// the messages, which history sync would not bring back.
+	if then != nil {
+		then()
+		b.flush()
 	}
 }

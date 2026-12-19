@@ -37,8 +37,10 @@ func (b *Bridge) photo(chat string, jid types.JID) {
 	}
 	dir := mediaDir()
 	os.MkdirAll(dir, 0o700)
-	name := "photo_" + strings.NewReplacer("@", "_", ".", "_", ":", "_", "/", "_").Replace(chat) + "_"
-	path := filepath.Join(dir, name+info.ID+".jpg")
+	clean := strings.NewReplacer("@", "_", ".", "_", ":", "_", "/", "_", "\\", "_", "*", "_", "?", "_", "[", "_")
+	name := "photo_" + clean.Replace(chat) + "_"
+	// The picture's id comes from the server: no path of its own either.
+	path := filepath.Join(dir, name+clean.Replace(info.ID)+".jpg")
 	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
 		touch(path)
 		out["path"] = path
