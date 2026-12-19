@@ -110,7 +110,9 @@ Moving from ZapFast? Pair this app separately; it uses its own session and stora
 | `PgUp` `PgDn` | scroll the conversation |
 | `Ctrl+End` | back to the newest message |
 | `Enter` / `Shift+Enter` | send / new line |
-| `Ctrl+←` `Ctrl+→`, `Home` `End`, `Ctrl+W`, `Ctrl+U` | in the message box: a word left or right, start or end, delete the word before, delete everything |
+| `Ctrl+←` `Ctrl+→`, `Ctrl+W` / `Ctrl+Backspace`, `Ctrl+Delete`, `Ctrl+U` | in the message box: a word left or right, delete the word before or after, delete everything |
+| `↑` `↓`, `Home` `End`, `Ctrl+Home` in the message box | up or down a row of a long message (keeping the column); the start or end of the row, pressed again of the line, again of the whole message; the start of the message |
+| `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | undo / redo in the message box (typed words undo one at a time; `Ctrl+U` and pastes are undone whole) |
 | `Backspace` in an empty message box | remove the last attachment |
 | `↑` in an empty message box, or in a chat where only admins write | pick a message, starting from the newest; the message box shows what the picked one takes |
 | `↑` `↓` / `k` `j` on a picked message | move to the one before or after (the conversation scrolls to keep it on screen; `↓` past the newest goes back to the box) |
@@ -132,6 +134,12 @@ Moving from ZapFast? Pair this app separately; it uses its own session and stora
 
 All of them are also in your name › **Atalhos de teclado**, which follows
 whether Enter sends.
+
+The message box breaks long messages at words and grows with them up to a
+third of the conversation (3 to 12 rows); past that it scrolls, with a bar
+at its right edge. A click puts the caret where it lands, and the wheel
+over the box moves through a long message. The caret steps over a whole
+emoji (with its skin tone) or accented letter at a time.
 
 Your name › **Perfil** changes your name (`n`), your recado (`r`) and your
 photo (`f`, through the file chooser; cropped square from the middle) or

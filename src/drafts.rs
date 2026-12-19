@@ -63,6 +63,8 @@ impl App {
         }
         self.input = self.drafts.texts.remove(to).unwrap_or_default();
         self.caret = self.input.chars().count();
+        self.input_history.clear();
+        self.input_top = 0;
         self.attach.menu = None;
     }
 

@@ -248,6 +248,52 @@ pub fn clean(s: &str) -> String {
         .collect()
 }
 
+/// Undo and redo for the box: the text and caret before each change, with
+/// a run of typed letters kept as one step, as editors do.
+#[derive(Default)]
+pub struct History {
+    undo: Vec<(String, usize)>,
+    redo: Vec<(String, usize)>,
+    /// The last change was a letter typed: the next one joins its step.
+    typing: bool,
+}
+
+/// How many steps back Ctrl+Z goes.
+const STEPS: usize = 200;
+
+impl History {
+    /// The text changed from `before`; `letter` when by a typed letter.
+    pub fn record(&mut self, before: (String, usize), letter: bool) {
+        if !(letter && self.typing) {
+            self.undo.push(before);
+            if self.undo.len() > STEPS {
+                self.undo.remove(0);
+            }
+        }
+        self.typing = letter;
+        self.redo.clear();
+    }
+
+    /// The step before `now`, which becomes the one to redo.
+    pub fn undo(&mut self, now: (String, usize)) -> Option<(String, usize)> {
+        let back = self.undo.pop()?;
+        self.redo.push(now);
+        self.typing = false;
+        Some(back)
+    }
+
+    pub fn redo(&mut self, now: (String, usize)) -> Option<(String, usize)> {
+        let fwd = self.redo.pop()?;
+        self.undo.push(now);
+        self.typing = false;
+        Some(fwd)
+    }
+
+    pub fn clear(&mut self) {
+        *self = History::default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,6 +437,26 @@ mod tests {
         assert_eq!(word_back(t, 20), 19);
         assert_eq!(word_back(t, 19), 16);
         assert_eq!(word_back("  ab  ", 6), 2);
+    }
+
+    #[test]
+    fn typed_letters_undo_together() {
+        let mut h = History::default();
+        let mut text = String::new();
+        for c in "ab cd".chars() {
+            let before = (text.clone(), text.chars().count());
+            text.push(c);
+            h.record(before, c != ' ');
+        }
+        let back = h.undo((text.clone(), 5)).unwrap();
+        assert_eq!(back.0, "ab ");
+        let back = h.undo(back).unwrap();
+        assert_eq!(back.0, "ab");
+        let back = h.undo(back).unwrap();
+        assert_eq!(back.0, "");
+        assert!(h.undo(back.clone()).is_none());
+        let fwd = h.redo(back).unwrap();
+        assert_eq!(fwd.0, "ab");
     }
 
     #[test]

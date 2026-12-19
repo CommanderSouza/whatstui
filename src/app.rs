@@ -198,6 +198,8 @@ pub struct App {
     pub input_top: usize,
     /// The message box's text rows on screen (from row `input_top`), for the mouse.
     pub input_text: Rect,
+    /// Ctrl+Z and Ctrl+Y in the message box.
+    pub input_history: crate::editor::History,
     pub focus: Focus,
     pub search: String,
     pub filter: Filter,
@@ -353,6 +355,7 @@ impl App {
             input_goal: None,
             input_top: 0,
             input_text: Rect::default(),
+            input_history: Default::default(),
             focus: Focus::Sidebar,
             search: String::new(),
             filter: Filter::All,
@@ -804,7 +807,13 @@ impl App {
             Ev::Term(TermEvent::Paste(s)) if self.focus == Focus::Input && s.is_empty() => self.paste_clipboard(),
             Ev::Term(TermEvent::Key(k)) => self.key(k),
             Ev::Term(TermEvent::Mouse(m)) => self.mouse(m),
-            Ev::Term(TermEvent::Paste(s)) if self.focus == Focus::Input => self.insert(&s),
+            Ev::Term(TermEvent::Paste(s)) if self.focus == Focus::Input => {
+                let before = (self.input.clone(), self.caret);
+                self.insert(&s);
+                if self.input != before.0 {
+                    self.input_history.record(before, false);
+                }
+            }
             // Into the search, on one line.
             Ev::Term(TermEvent::Paste(s)) if self.focus == Focus::Search => {
                 let s = crate::editor::clean(&s).replace('\n', " ");
@@ -1464,7 +1473,37 @@ impl App {
         self.caret = a;
     }
 
+    /// The message box's keys, with what they change kept for Ctrl+Z.
     fn key_input(&mut self, k: KeyEvent) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let now = || (self.input.clone(), self.caret);
+        let step = match k.code {
+            KeyCode::Char('z') if ctrl && !shift => Some(self.input_history.undo(now())),
+            KeyCode::Char('y') if ctrl => Some(self.input_history.redo(now())),
+            KeyCode::Char('Z' | 'z') if ctrl && shift => Some(self.input_history.redo(now())),
+            _ => None,
+        };
+        if let Some(step) = step {
+            if let Some((text, caret)) = step {
+                self.input = text;
+                self.caret = caret.min(self.input.chars().count());
+                self.input_goal = None;
+            }
+            return;
+        }
+        let (chat, before) = (self.open.clone(), now());
+        self.edit_input(k);
+        if self.open != chat || (k.code == KeyCode::Enter && self.input.is_empty()) {
+            // Sent, or another chat: its steps aren't this text's.
+            self.input_history.clear();
+        } else if self.input != before.0 {
+            let letter = !ctrl && matches!(k.code, KeyCode::Char(c) if !c.is_whitespace());
+            self.input_history.record(before, letter);
+        }
+    }
+
+    fn edit_input(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         // Only Up and Down keep the column they started at.
         if !matches!(k.code, KeyCode::Up | KeyCode::Down) {
@@ -2053,5 +2092,24 @@ mod tests {
                 plain(&mut app, code);
             }
         }
+    }
+
+    #[test]
+    fn ctrl_z_brings_back_what_ctrl_u_cleared() {
+        let mut app = opened();
+        typed(&mut app, "uma mensagem longa");
+        press(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
+        assert!(app.input.is_empty());
+        press(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
+        assert_eq!(app.input, "uma mensagem longa");
+        // Then word by word, and forward again.
+        press(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
+        assert_eq!(app.input, "uma mensagem ");
+        press(&mut app, KeyCode::Char('y'), KeyModifiers::CONTROL);
+        assert_eq!(app.input, "uma mensagem longa");
+        // Sent: nothing to undo into.
+        plain(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('z'), KeyModifiers::CONTROL);
+        assert!(app.input.is_empty());
     }
 }
