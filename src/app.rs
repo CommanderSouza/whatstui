@@ -225,6 +225,8 @@ pub struct App {
     /// Keep the cursor on screen (off while the wheel scrolls the sidebar).
     pub follow: bool,
     pub typing: HashMap<String, (String, Instant)>,
+    /// The chat our own "typing…" was last sent to, and when.
+    typing_sent: Option<(String, Instant)>,
     pub sync: Option<u32>,
     pub notice: Option<(String, Instant)>,
     pub quit: bool,
@@ -372,6 +374,7 @@ impl App {
             side_offset: 0,
             follow: true,
             typing: HashMap::new(),
+            typing_sent: None,
             sync: None,
             notice: None,
             quit: false,
@@ -472,9 +475,30 @@ impl App {
         self.protocols.clear();
     }
 
+    /// Tells the open chat we're typing while the box has text, renewing it
+    /// every 10 s, and that we stopped when it empties, the chat changes or
+    /// the setting goes off. Nothing at all is sent with the setting off.
+    fn presence(&mut self) {
+        let want = (self.settings.on(crate::config::TYPING) && !self.input.trim().is_empty()).then(|| self.open.clone()).flatten();
+        if let Some((chat, at)) = self.typing_sent.clone() {
+            if want.as_ref() == Some(&chat) && at.elapsed() < Duration::from_secs(10) {
+                return;
+            }
+            if want.as_ref() != Some(&chat) {
+                self.typing_sent = None;
+                self.cmd(json!({"c": "typing", "chat": chat, "on": false}));
+            }
+        }
+        if let Some(chat) = want {
+            self.typing_sent = Some((chat.clone(), Instant::now()));
+            self.cmd(json!({"c": "typing", "chat": chat, "on": true}));
+        }
+    }
+
     pub fn tick(&mut self) {
         self.select_tick();
         self.typing.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(6));
+        self.presence();
         if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(6)) {
             self.notice = None;
         }
@@ -1798,6 +1822,25 @@ mod tests {
         app.open_chat("a".into());
         app.focus_input();
         app
+    }
+
+    #[test]
+    fn typing_is_only_sent_when_the_setting_is_on() {
+        let mut app = opened();
+        app.input = "hi".into();
+        app.presence();
+        assert!(app.typing_sent.is_none(), "off by default");
+        app.settings.flip(crate::config::TYPING).unwrap();
+        app.presence();
+        assert_eq!(app.typing_sent.as_ref().map(|(c, _)| c.as_str()), Some("a"));
+        app.input.clear();
+        app.presence();
+        assert!(app.typing_sent.is_none(), "an empty box takes it back");
+        app.input = "hi".into();
+        app.presence();
+        app.settings.flip(crate::config::TYPING).unwrap();
+        app.presence();
+        assert!(app.typing_sent.is_none(), "turning it off takes it back");
     }
 
     #[test]

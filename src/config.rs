@@ -63,6 +63,7 @@ impl Opt {
 
 pub const PHOTOS: Opt = Opt { key: "sidebar_avatars", label: "Show pictures in the list", default: true, kind: Kind::Toggle };
 pub const RECEIPTS: Opt = Opt { key: "read_receipts", label: "Read receipts", default: true, kind: Kind::Toggle };
+pub const TYPING: Opt = Opt { key: "send_typing", label: "Show others when I am typing", default: false, kind: Kind::Toggle };
 pub const ENTER_SENDS: Opt = Opt { key: "enter_sends", label: "Enter sends the message", default: true, kind: Kind::Toggle };
 pub const TRAY: Opt = Opt { key: "tray", label: "Show the tray icon", default: true, kind: Kind::Toggle };
 pub const DESKTOP_NOTIFICATIONS: Opt = Opt { key: "desktop_notifications", label: "Show desktop notifications", default: true, kind: Kind::Toggle };
@@ -79,7 +80,7 @@ pub const SECTIONS: &[(&str, &[Opt])] = &[
     ("Language", &[LANGUAGE]),
     ("Appearance", &[SQUARE_CORNERS]),
     ("Sidebar", &[PHOTOS]),
-    ("Chats", &[RECEIPTS]),
+    ("Chats", &[RECEIPTS, TYPING]),
     ("Messages", &[ENTER_SENDS, VIDEO_INLINE]),
     ("System tray", &[TRAY, DESKTOP_NOTIFICATIONS]),
     ("Updates", &[AUTO_UPDATE]),

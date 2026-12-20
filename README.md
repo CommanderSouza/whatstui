@@ -201,6 +201,11 @@ favorite set on the phone); until then it's kept here only.
 A chat opened with unread messages starts at the first of them, under a
 "N unread messages" divider, as on the phone.
 
+"Show others when I am typing" in Settings is off by default: while it is
+off, nothing about your typing is sent. Turned on, the chat sees "typing…"
+while the message box has text (sending it can silence the notifications on
+your phone).
+
 A chat read on the phone stops being unread here, with read receipts on or
 off, and edits made on the phone change their message here too. Business
 chats you haven't saved go by their verified name, as on WhatsApp Web.

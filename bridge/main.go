@@ -118,6 +118,8 @@ type Cmd struct {
 	Temp    bool   `json:"temp"`
 	// read: without read receipts, only your other devices hear of it.
 	Quiet bool `json:"quiet"`
+	// typing: "typing…" shown to the chat, or taken back.
+	On bool `json:"on"`
 	// chat_action: archive, unarchive, pin, unpin, read, unread, mute
 	// (for Secs, 0 is forever), unmute, favorite, unfavorite, clear, delete.
 	// sticker_fav: favorite or unfavorite; neither only asks.
@@ -451,6 +453,8 @@ func (b *Bridge) commands() {
 			go b.deleteMsgs(c.Chat, c.IDs, c.Everyone)
 		case "send_file":
 			b.sendFile(c)
+		case "typing":
+			go b.typing(c.Chat, c.On)
 		case "read":
 			go b.markRead(c.Chat, c.Quiet, false)
 		case "chat_action":
@@ -1468,6 +1472,20 @@ func (b *Bridge) send(chat, text, reply string) {
 // reach only your other devices, so the sender sees no blue ticks. A chat
 // marked unread by hand (or `patch`, the menu's "Marcar como lida") also
 // tells the app state, or the phone keeps its mark.
+// typing shows the chat "typing…", or takes it back; only sent when the
+// setting is on.
+func (b *Bridge) typing(chat string, on bool) {
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return
+	}
+	state := types.ChatPresencePaused
+	if on {
+		state = types.ChatPresenceComposing
+	}
+	b.cli.SendChatPresence(b.ctx, jid, state, types.ChatPresenceMediaText)
+}
+
 func (b *Bridge) markRead(chat string, quiet, patch bool) {
 	var unread int
 	var marked bool
